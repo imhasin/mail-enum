@@ -27,7 +27,7 @@ jobs:
         run: python -m pytest -q -m "not integration" --cov --cov-report=term --cov-fail-under=80
 
   integration:
-    runs-on: ubuntu-latest
+    runs-on: ubuntu-24.04  # Dovecot 2.3 / Postfix 3.8; 26.04 ships Dovecot 2.4, whose config syntax services.py doesn't generate yet
     needs: test
     steps:
       - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
