@@ -59,7 +59,7 @@ pop3imap-enum mail.example.com --port 993 --protocol imap --report
 | `--protocol {pop3,imap}` | Which protocol to speak (default `pop3`) |
 | `--port` | Default: 110/995 (pop3) or 143/993 (imap) depending on `--tls` |
 | `--tls {auto,implicit,starttls,none}` | `auto` picks implicit TLS on 995/993, else tries STARTTLS/STLS |
-| `--insecure-tls` | Proceed even if the cert fails to verify (cert details are reported either way) |
+| `--insecure-tls` | Proceed even if the cert fails to verify (cert details are reported either way). **Without it, `--user-enum` and credential testing are withheld entirely** over a TLS session whose certificate didn't verify - only discovery (banner/capabilities/TLS info) continues. |
 | `-u/--user`, `-p/--password` | Single credential verify (password also via `POP3IMAP_PASSWORD`, `--password-file`, or `--creds-file`'s `mail:` section) |
 | `--user-pass-list FILE` + `--allow-bruteforce` | Multi-credential testing - **opt-in**, rate-limited, stops on lockout signs |
 | `--max-consecutive-failures` | Abort credential testing after N failures in a row (default 5) |
@@ -81,7 +81,14 @@ makes against a live target, and whether you should pair it with `--rate-limit`.
    pre/post-TLS, e.g. `LOGINDISABLED`/`AUTH=...` only appearing once TLS is active). Reports
    TLS version, cipher, and full certificate detail (subject/issuer/SAN/validity/signature
    algorithm/fingerprint) via `cryptography`, regardless of whether verification succeeded,
-   so you still get the cert on a self-signed/expired/hostname-mismatched target.
+   so you still get the cert on a self-signed/expired/hostname-mismatched target. If
+   `--tls starttls`/`implicit` is requested but the server doesn't offer STLS/STARTTLS, the
+   tool falls back to plaintext rather than aborting - this is always surfaced via the
+   `cleartext-auth-possible` finding below, never silently. Verification is checked with a
+   separate, throwaway strict-mode connection so a bad cert never costs the connection the
+   scan is actually using; if it doesn't verify and `--insecure-tls` wasn't passed, username
+   enumeration and credential testing are withheld for the rest of the run (discovery still
+   completes) - see the flag table above.
 3. **STARTTLS injection check.** Any bytes buffered on the plaintext socket in the instant
    before the TLS handshake begins are discarded, never carried into the TLS session, and
    flagged as a `starttls-injection-suspected` finding - the client-side analogue of the

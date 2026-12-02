@@ -4,11 +4,10 @@ pulling in a general-purpose mail library."""
 
 from __future__ import annotations
 
-import time
 from dataclasses import dataclass, field
 from typing import List, Optional, Tuple
 
-from .wire import LineSocket, ProtocolError, MAX_LINE
+from .wire import LineSocket, ProtocolError
 
 MAX_MULTILINE_LINES = 20000  # bound on a LIST/UIDL/TOP response from a hostile/huge mailbox
 

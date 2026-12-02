@@ -98,9 +98,32 @@ def report_tls(reporter: Reporter, target: str, sock, cert_days_warn: int = 30) 
                                              "buffering/ordering bugs around the plaintext-to-TLS transition.")
 
 
-def _upgrade_with_injection_check(sock, host: str, method: str, verify: bool, reporter: Reporter, target: str) -> None:
+def probe_tls_verification(predance: Callable[[], object], host: str, method: str) -> Tuple[bool, Optional[str]]:
+    """One throwaway connection, handshaked in strict (CERT_REQUIRED) mode, purely
+    to learn whether the certificate would validate - kept entirely separate from
+    the connection the scan actually uses (see `upgrade_main`), so a verification
+    failure here never costs the main connection or forces a confusing retry on
+    the same, already-torn-down socket."""
+    client = predance()
+    try:
+        client.sock.upgrade_tls(host, verify=True, method=method)
+        return True, None
+    except Exception as e:  # ssl.SSLError and friends
+        return False, str(e)
+    finally:
+        client.close()
+
+
+def upgrade_main(sock, host: str, method: str, verified: bool, verify_error: Optional[str]) -> None:
+    """Upgrades the connection the scan will actually keep using. Always
+    handshakes in permissive (CERT_NONE) mode so a bad certificate never raises
+    here - the real verification result (from `probe_tls_verification`) is
+    attached afterward, and callers gate anything sensitive (credentials) on
+    `sock.tls.verified`, not on whether this call happened to raise."""
     pending = sock.take_pending_plaintext()
-    sock.upgrade_tls(host, verify=verify, method=method)
+    sock.upgrade_tls(host, verify=False, method=method)
+    sock.tls.verified = verified
+    sock.tls.verify_error = verify_error
     if pending:
         sock.tls.injected_plaintext_detected = True
         sock.tls.injected_plaintext_preview = pending[:200].decode("utf-8", "replace")
@@ -127,7 +150,9 @@ def enum_candidates(
     candidates = candidates[:max_candidates]
     if rate_limiter:
         rate_limiter.wait()
-    baseline_ok, baseline_text, baseline_elapsed = probe(_random_username())
+    baseline_name = _random_username()
+    baseline_ok, baseline_text, baseline_elapsed = probe(baseline_name)
+    baseline_text_norm = baseline_text.replace(baseline_name, "<candidate>")
     hits: List[str] = []
     for name in candidates:
         if rate_limiter:
@@ -137,8 +162,14 @@ def enum_candidates(
         except (ConnectionClosed, TimeoutError, ProtocolError) as e:
             reporter.display(f"'{name}' - probe failed ({e}); skipping")
             continue
+        # Compare response *text* too, not just the ok/fail code - a server can return
+        # the same code (e.g. IMAP "NO") with different text for "no such user" vs
+        # "wrong password". Each candidate's own name is redacted out of both sides
+        # first so a server that echoes the attempted username back doesn't make
+        # every single candidate look like a false "hit".
+        text_norm = text.replace(name, "<candidate>")
         timing_hint = abs(elapsed - baseline_elapsed) > max(0.25, baseline_elapsed * 2)
-        if ok != baseline_ok:
+        if ok != baseline_ok or text_norm != baseline_text_norm:
             reporter.success(f"Possible valid username: '{name}' (response differed from a random control username)")
             hits.append(name)
             reporter.add_finding(target, "user-enum", "medium", {"username": name, "response": text},
@@ -248,7 +279,25 @@ def pop3_scan(
     tls_method = decide_tls("pop3", port, tls_mode)
     summary: Dict = {"target": target, "protocol": "pop3"}
 
-    client = pop3_connect_and_greet(host, port, connect_timeout, read_timeout)
+    def raw_connect():
+        c = pop3mod.Pop3Client(host, port, connect_timeout, read_timeout)
+        c.connect()
+        return c
+
+    verified, verify_error = True, None
+    stls_offered = False
+
+    if tls_method == "implicit":
+        # Implicit TLS (995): the server speaks TLS from byte zero - there is no
+        # plaintext banner to read first, unlike STARTTLS.
+        verified, verify_error = probe_tls_verification(raw_connect, host, "implicit")
+        client = raw_connect()
+        upgrade_main(client.sock, host, "implicit", verified, verify_error)
+        client.read_banner()
+    else:
+        client = raw_connect()
+        client.read_banner()
+
     reporter.display(f"Connected to {target}/pop3")
     reporter.highlight(f"Banner: {client.banner}")
     summary["banner"] = client.banner
@@ -261,16 +310,18 @@ def pop3_scan(
     caps, sasl = pop3_capabilities(reporter, target, client)
     stls_offered = "STLS" in caps
 
-    if tls_method == "implicit":
-        client.close()
-        client = pop3_connect_and_greet(host, port, connect_timeout, read_timeout)
-        _upgrade_with_injection_check(client.sock, host, "implicit", not insecure_tls, reporter, target)
-        caps, sasl = pop3_capabilities(reporter, target, client)
-    elif tls_method == "starttls":
+    if tls_method == "starttls":
         if stls_offered:
+            def starttls_predance():
+                c = raw_connect()
+                c.read_banner()
+                c.stls()
+                return c
+
+            verified, verify_error = probe_tls_verification(starttls_predance, host, "starttls")
             resp = client.stls()
             if resp.ok:
-                _upgrade_with_injection_check(client.sock, host, "starttls", not insecure_tls, reporter, target)
+                upgrade_main(client.sock, host, "starttls", verified, verify_error)
                 caps, sasl = pop3_capabilities(reporter, target, client)  # must re-fetch post-STLS
             else:
                 reporter.fail(f"STLS command failed: {resp.text}")
@@ -287,22 +338,35 @@ def pop3_scan(
     summary["sasl"] = sasl
     summary["tls"] = client.sock.tls.active
 
+    tls = client.sock.tls
+    if tls.active and not tls.verified and not insecure_tls and (user_enum_list or creds):
+        reporter.fail("TLS certificate did not verify and --insecure-tls was not passed - refusing to send any "
+                      "username-enumeration probes or credentials over this channel.")
+        reporter.add_finding(target, "credentials-withheld-unverified-tls", "medium", {"verify_error": tls.verify_error},
+                              description="Username-enumeration/credential testing was skipped because the TLS "
+                                           "certificate did not validate and --insecure-tls was not given",
+                              recommendation="Fix the certificate, or re-run with --insecure-tls once you've confirmed "
+                                             "out-of-band that this is the right server.")
+        user_enum_list = None
+        creds = None
+
+    def connect_like_main():
+        c = raw_connect()
+        if tls_method == "implicit":
+            upgrade_main(c.sock, host, "implicit", verified, verify_error)
+            c.read_banner()
+        else:
+            c.read_banner()
+            if stls_offered and tls_method == "starttls":
+                sresp = c.stls()
+                if sresp.ok:
+                    upgrade_main(c.sock, host, "starttls", verified, verify_error)
+        return c
+
     hits: List[str] = []
     if user_enum_list:
         def probe(name: str):
-            c = pop3_connect_and_greet(host, port, connect_timeout, read_timeout)
-            if tls_method in ("implicit", "starttls") and client.sock.tls.active:
-                try:
-                    if tls_method == "implicit":
-                        c.close()
-                        c = pop3_connect_and_greet(host, port, connect_timeout, read_timeout)
-                        c.sock.upgrade_tls(host, verify=not insecure_tls, method="implicit")
-                    else:
-                        c.capa()
-                        c.stls()
-                        c.sock.upgrade_tls(host, verify=not insecure_tls, method="starttls")
-                except Exception:
-                    pass
+            c = connect_like_main()
             start = time.monotonic()
             try:
                 resp = c.user(name)
@@ -319,17 +383,8 @@ def pop3_scan(
     valid_creds: List[Tuple[str, str]] = []
     if creds:
         def attempt(user: str, password: str):
-            c = pop3_connect_and_greet(host, port, connect_timeout, read_timeout)
+            c = connect_like_main()
             try:
-                if tls_method == "implicit":
-                    c.close()
-                    c = pop3_connect_and_greet(host, port, connect_timeout, read_timeout)
-                    c.sock.upgrade_tls(host, verify=not insecure_tls, method="implicit")
-                elif tls_method == "starttls" and stls_offered:
-                    c.capa()
-                    sresp = c.stls()
-                    if sresp.ok:
-                        c.sock.upgrade_tls(host, verify=not insecure_tls, method="starttls")
                 u_resp = c.user(user)
                 if not u_resp.ok:
                     return False, u_resp.text
@@ -344,17 +399,8 @@ def pop3_scan(
 
     if valid_creds:
         user, password = valid_creds[0]
-        auth_client = pop3_connect_and_greet(host, port, connect_timeout, read_timeout)
+        auth_client = connect_like_main()
         try:
-            if tls_method == "implicit":
-                auth_client.close()
-                auth_client = pop3_connect_and_greet(host, port, connect_timeout, read_timeout)
-                auth_client.sock.upgrade_tls(host, verify=not insecure_tls, method="implicit")
-            elif tls_method == "starttls" and stls_offered:
-                auth_client.capa()
-                sresp = auth_client.stls()
-                if sresp.ok:
-                    auth_client.sock.upgrade_tls(host, verify=not insecure_tls, method="starttls")
             auth_client.user(user)
             auth_client.pass_(password)
             summary["mailbox"] = pop3_post_auth(reporter, target, auth_client, fetch_top)
@@ -371,7 +417,8 @@ def pop3_post_auth(reporter: Reporter, target: str, client, fetch_top: int = 0) 
     info: Dict = {}
     stat_resp = client.stat()
     if stat_resp.ok:
-        parts = stat_resp.text.split()
+        # resp.text is the full response line ("+OK 2 320"); drop the status word.
+        parts = stat_resp.text.split()[1:]
         count = int(parts[0]) if parts and parts[0].isdigit() else None
         size = int(parts[1]) if len(parts) > 1 and parts[1].isdigit() else None
         info["message_count"] = count
@@ -427,7 +474,25 @@ def imap_scan(
     tls_method = decide_tls("imap", port, tls_mode)
     summary: Dict = {"target": target, "protocol": "imap"}
 
-    client = imap_connect_and_greet(host, port, connect_timeout, read_timeout)
+    def raw_connect():
+        c = imapmod.ImapClient(host, port, connect_timeout, read_timeout)
+        c.connect()
+        return c
+
+    verified, verify_error = True, None
+    starttls_offered = False
+
+    if tls_method == "implicit":
+        # Implicit TLS (993): the server speaks TLS from byte zero - there is no
+        # plaintext greeting to read first, unlike STARTTLS.
+        verified, verify_error = probe_tls_verification(raw_connect, host, "implicit")
+        client = raw_connect()
+        upgrade_main(client.sock, host, "implicit", verified, verify_error)
+        client.read_greeting()
+    else:
+        client = raw_connect()
+        client.read_greeting()
+
     reporter.display(f"Connected to {target}/imap")
     reporter.highlight(f"Greeting: {client.greeting}")
     summary["banner"] = client.greeting
@@ -448,18 +513,19 @@ def imap_scan(
 
     auth_mechs = log_caps(caps)
 
-    if tls_method == "implicit":
-        client.close()
-        client = imap_connect_and_greet(host, port, connect_timeout, read_timeout)
-        _upgrade_with_injection_check(client.sock, host, "implicit", not insecure_tls, reporter, target)
-        cap_resp = client.capability()
-        caps = imapmod.parse_capabilities(cap_resp, client.greeting)
-        auth_mechs = log_caps(caps)
-    elif tls_method == "starttls":
+    if tls_method == "starttls":
         if starttls_offered:
+            def starttls_predance():
+                c = raw_connect()
+                c.read_greeting()
+                c.capability()
+                c.starttls()
+                return c
+
+            verified, verify_error = probe_tls_verification(starttls_predance, host, "starttls")
             resp = client.starttls()
             if resp.ok:
-                _upgrade_with_injection_check(client.sock, host, "starttls", not insecure_tls, reporter, target)
+                upgrade_main(client.sock, host, "starttls", verified, verify_error)
                 cap_resp = client.capability()  # RFC 3501: capabilities MUST be re-fetched after STARTTLS
                 caps = imapmod.parse_capabilities(cap_resp, "")
                 auth_mechs = log_caps(caps)
@@ -481,18 +547,31 @@ def imap_scan(
     summary["tls"] = client.sock.tls.active
     summary["logindisabled"] = logindisabled
 
+    tls = client.sock.tls
+    if tls.active and not tls.verified and not insecure_tls and (user_enum_list or creds):
+        reporter.fail("TLS certificate did not verify and --insecure-tls was not passed - refusing to send any "
+                      "username-enumeration probes or credentials over this channel.")
+        reporter.add_finding(target, "credentials-withheld-unverified-tls", "medium", {"verify_error": tls.verify_error},
+                              description="Username-enumeration/credential testing was skipped because the TLS "
+                                           "certificate did not validate and --insecure-tls was not given",
+                              recommendation="Fix the certificate, or re-run with --insecure-tls once you've confirmed "
+                                             "out-of-band that this is the right server.")
+        user_enum_list = None
+        creds = None
+
     def fresh_authed_client():
-        c = imap_connect_and_greet(host, port, connect_timeout, read_timeout)
+        c = raw_connect()
         if tls_method == "implicit":
-            c.close()
-            c = imap_connect_and_greet(host, port, connect_timeout, read_timeout)
-            c.sock.upgrade_tls(host, verify=not insecure_tls, method="implicit")
-        elif tls_method == "starttls" and starttls_offered:
-            c.capability()
-            sresp = c.starttls()
-            if sresp.ok:
-                c.sock.upgrade_tls(host, verify=not insecure_tls, method="starttls")
+            upgrade_main(c.sock, host, "implicit", verified, verify_error)
+            c.read_greeting()
+        else:
+            c.read_greeting()
+            if starttls_offered and tls_method == "starttls":
                 c.capability()
+                sresp = c.starttls()
+                if sresp.ok:
+                    upgrade_main(c.sock, host, "starttls", verified, verify_error)
+                    c.capability()
         return c
 
     hits: List[str] = []

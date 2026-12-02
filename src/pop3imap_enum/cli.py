@@ -39,11 +39,6 @@ import sys
 from importlib import metadata as importlib_metadata
 from typing import List, Optional, Tuple
 
-try:
-    import yaml
-except ImportError:  # pragma: no cover - PyYAML is a declared dependency; defensive only
-    yaml = None
-
 from .common import Reporter, RateLimiter, render_markdown_report
 from .credsfile import CredsFileError, load_creds_file
 from .scanner import pop3_scan, imap_scan

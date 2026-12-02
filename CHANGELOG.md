@@ -12,7 +12,10 @@ git tags (see the README).
   - Implicit TLS and STARTTLS/STLS, with capability re-fetch after upgrade (required by
     RFC 3501 - capabilities legitimately change post-TLS) and full certificate inspection
     (subject/issuer/SAN/validity/signature algorithm/fingerprint) via `cryptography`,
-    reported even when verification fails.
+    reported even when verification fails, via a separate throwaway strict-mode probe
+    connection so a bad cert never costs the connection the scan keeps using. Username
+    enumeration and credential testing are withheld (discovery still completes) when the
+    certificate doesn't verify and `--insecure-tls` wasn't passed.
   - STARTTLS command/response-injection detection: any plaintext bytes buffered right
     before the TLS handshake are discarded and flagged, never trusted post-upgrade.
   - SASL/`AUTH=` mechanism parsing and a `cleartext-auth-possible` finding when

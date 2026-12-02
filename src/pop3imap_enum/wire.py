@@ -13,7 +13,7 @@ from __future__ import annotations
 import socket
 import ssl
 import time
-from dataclasses import dataclass, field
+from dataclasses import dataclass
 from typing import Optional
 
 
@@ -155,42 +155,34 @@ class LineSocket:
     # -- TLS --------------------------------------------------------------
 
     def upgrade_tls(self, server_hostname: str, verify: bool = True, method: str = "starttls") -> None:
-        """Wrap the current socket in TLS. Any bytes already buffered from
-        before the upgrade are dropped (see `take_pending_plaintext()`; callers
-        should fetch and record them as a finding before calling this) so a
-        MITM that pipelines plaintext data ahead of the STARTTLS/STLS ack can
-        never have it treated as authenticated post-upgrade traffic."""
+        """Wrap the current socket in TLS, exactly one handshake attempt in the
+        requested verification mode. Any bytes already buffered from before the
+        upgrade are dropped (see `take_pending_plaintext()`; callers should fetch
+        and record them as a finding before calling this) so a MITM that
+        pipelines plaintext data ahead of the STARTTLS/STLS ack can never have
+        it treated as authenticated post-upgrade traffic.
+
+        With `verify=True` this raises `ssl.SSLError` on a certificate that
+        doesn't validate (and the socket is unusable afterward - a failed TLS
+        handshake closes it). Callers that need both "does this validate" *and*
+        a connection to keep using should do a single throwaway strict-mode
+        probe connection for the former and a separate `verify=False` upgrade
+        (which never raises for a cert reason) for the one they keep - see
+        `scanner._probe_tls_verification()`.
+        """
         self._buf = b""
         ctx = ssl.create_default_context()
         if not verify:
             ctx.check_hostname = False
             ctx.verify_mode = ssl.CERT_NONE
-        verify_error = None
-        verified = verify
-        try:
-            wrapped = ctx.wrap_socket(self._sock, server_hostname=server_hostname)
-        except ssl.SSLCertVerificationError as e:
-            if verify:
-                # Re-handshake without verification purely to recover certificate
-                # metadata for the report; this connection is NOT used to send
-                # credentials - see cli.py / scanner.py gating on tls.verified.
-                verify_error = str(e)
-                verified = False
-                raw = socket.create_connection((self.host, self.port), timeout=self.connect_timeout)
-                raw.settimeout(self.read_timeout)
-                insecure_ctx = ssl.create_default_context()
-                insecure_ctx.check_hostname = False
-                insecure_ctx.verify_mode = ssl.CERT_NONE
-                wrapped = insecure_ctx.wrap_socket(raw, server_hostname=server_hostname)
-            else:
-                raise
+        wrapped = ctx.wrap_socket(self._sock, server_hostname=server_hostname)
         self._sock = wrapped
         self._sock.settimeout(self.read_timeout)
         self.tls = TLSInfo(
             active=True,
             method=method,
-            verified=verified,
-            verify_error=verify_error,
+            verified=verify,
+            verify_error=None,
             protocol=wrapped.version(),
             cipher=(wrapped.cipher() or (None,))[0],
             peer_cert_der=wrapped.getpeercert(binary_form=True),

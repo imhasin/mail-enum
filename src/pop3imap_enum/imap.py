@@ -13,7 +13,6 @@ of its argument.
 from __future__ import annotations
 
 import re
-import time
 from dataclasses import dataclass, field
 from typing import List, Optional, Union
 
@@ -81,7 +80,9 @@ class ImapClient:
             else:
                 if "\r" in part or "\n" in part:
                     raise ProtocolError("refusing to send a command argument containing CR or LF")
-                pending += (" " if pending else "") + part
+                # Always a separating space, even right after a literal (where `pending`
+                # is "" but the literal bytes just sent still need separating from this).
+                pending += " " + part
         self.sock.send(pending.encode("utf-8", "replace") + b"\r\n")
 
     def command(
