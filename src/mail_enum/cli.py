@@ -176,6 +176,13 @@ def build_parser() -> argparse.ArgumentParser:
     action_group.add_argument("--fetch-headers", type=_int_range(0, 10000), default=0, metavar="N",
                                help="[moderate] POP3/IMAP only: after a successful login, fetch up to N header "
                                     "lines/messages from the first few messages (0 = don't)")
+    action_group.add_argument("--scan-bodies", type=_int_range(0, 200), default=0, metavar="N",
+                               help="[moderate, read-only] POP3/IMAP only: after a successful login, read the newest N "
+                                    "messages (per mailbox on IMAP; EXAMINE + BODY.PEEK[] / POP3 TOP, nothing is marked "
+                                    "read) and flag credentials, keys and hashes in them with the scansecret-core engine "
+                                    "(needs the 'secrets' extra). Values are masked unless --reveal")
+    action_group.add_argument("--reveal", action="store_true",
+                               help="with --scan-bodies: print secrets found in mail unmasked")
     action_group.add_argument("--max-mailboxes", type=_int_range(1, 10000), default=None,
                                help="IMAP only: cap how many mailboxes to run STATUS against after a "
                                     "successful login. Default: all of them (post-auth, single connection, "
@@ -240,10 +247,12 @@ def main(argv: Optional[List[str]] = None) -> int:
 
     try:
         if args.protocol == "pop3":
-            pop3_scan(args.target, port, user_enum_list=user_enum_list, fetch_top=args.fetch_headers, **shared_kwargs)
+            pop3_scan(args.target, port, user_enum_list=user_enum_list, fetch_top=args.fetch_headers,
+                      scan_bodies=args.scan_bodies, reveal=args.reveal, **shared_kwargs)
         elif args.protocol == "imap":
             imap_scan(args.target, port, user_enum_list=user_enum_list, fetch_headers_n=args.fetch_headers,
-                      max_mailboxes=args.max_mailboxes, **shared_kwargs)
+                      max_mailboxes=args.max_mailboxes, scan_bodies=args.scan_bodies, reveal=args.reveal,
+                      **shared_kwargs)
         elif args.protocol == "smtp":
             smtp_scan(args.target, port, user_enum_list=user_enum_list, user_enum_method=args.user_enum_method,
                       mail_domain=args.mail_domain, open_relay_test=args.open_relay_test,
