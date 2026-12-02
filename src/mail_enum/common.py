@@ -12,7 +12,7 @@ from datetime import datetime, timezone
 from typing import Callable, List, Optional
 
 SCHEMA_VERSION = "1.0"
-TOOL_NAME = "pop3imap-enum"
+TOOL_NAME = "mail-enum"
 
 # Strip C0/C1 control characters from anything that came off the wire (banners,
 # capability strings, error text) before it reaches a terminal or a report -

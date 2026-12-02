@@ -2,16 +2,13 @@
 bounded exception (ProtocolError/TimeoutError/ConnectionClosed) - never hang,
 never allocate unbounded memory, never crash with something unexpected."""
 
-import socket
-import time
-
 import pytest
 
-from pop3imap_enum.pop3 import Pop3Client
-from pop3imap_enum.wire import ConnectionClosed, ProtocolError
-from pop3imap_enum.imap import ImapClient
+from mail_enum.pop3 import Pop3Client
+from mail_enum.wire import ConnectionClosed, ProtocolError
+from mail_enum.imap import ImapClient
 
-from fake_servers import ScriptedServer, pop3_hostile_noeol_handler, pop3_hostile_slowloris_handler, _sendall, _recv_command
+from fake_servers import pop3_hostile_noeol_handler, pop3_hostile_slowloris_handler, _sendall, _recv_command
 
 
 def test_no_eol_flood_is_bounded_not_unbounded_memory(start_server):
@@ -51,7 +48,7 @@ def test_connection_closed_mid_response_raises_clean_error(start_server):
 
 
 def test_pop3_command_line_refuses_crlf_injection():
-    from pop3imap_enum.wire import LineSocket
+    from mail_enum.wire import LineSocket
 
     sock = LineSocket("127.0.0.1", 1, connect_timeout=1, read_timeout=1)
     with pytest.raises(ProtocolError):

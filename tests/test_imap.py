@@ -1,5 +1,5 @@
-from pop3imap_enum.common import Reporter
-from pop3imap_enum.scanner import imap_scan
+from mail_enum.common import Reporter
+from mail_enum.scanner import imap_scan
 
 from fake_servers import imap_basic_handler, imap_userenum_leaky_handler, imap_starttls_injection_handler
 
@@ -67,7 +67,7 @@ def test_user_enum_leak_via_login(start_server):
 def test_starttls_injection_detected(start_server):
     server = start_server(imap_starttls_injection_handler())
     reporter = Reporter()
-    summary = imap_scan("127.0.0.1", server.port, tls_mode="starttls", insecure_tls=True, reporter=reporter)
+    imap_scan("127.0.0.1", server.port, tls_mode="starttls", insecure_tls=True, reporter=reporter)
     injected = [f for f in reporter.findings if f.finding_type == "starttls-injection-suspected"]
     assert injected
     assert "INJECTED" in injected[0].evidence["preview"]

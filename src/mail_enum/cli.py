@@ -1,33 +1,39 @@
 #!/usr/bin/env python3
 """
-pop3imap-enum - standalone POP3/IMAP(S) enumeration tool
+mail-enum - standalone mail-service enumeration tool (POP3/IMAP(S), SMTP(S), ManageSieve)
 
-Enumerates a POP3 (110/995) or IMAP (143/993) service the way an operator
-actually needs during an assessment: banner/CAPA(BILITY) grab, STARTTLS vs
-implicit TLS detection with certificate inspection, advertised SASL/AUTH
-mechanisms, an opt-in username-enumeration oracle check, a safe single-shot
-credential *verify* (or an explicit, rate-limited, lockout-aware multi-credential
-test when you opt in), and bounded post-auth mailbox enumeration once valid
-creds are available.
+Enumerates a mail-adjacent service the way an operator actually needs during an
+assessment: banner/capability grab, STARTTLS vs implicit TLS detection with
+certificate inspection, advertised SASL/AUTH mechanisms, an opt-in username-
+enumeration oracle check, a safe single-shot credential *verify* (or an
+explicit, rate-limited, lockout-aware multi-credential test when you opt in),
+an opt-in SMTP open-relay test, and bounded post-auth enumeration (mailbox
+listing for POP3/IMAP, sieve script listing for ManageSieve) once valid creds
+are available.
 
 Usage examples:
     # Pre-auth discovery: banner, capabilities, TLS/cert - no credentials needed
-    pop3imap-enum mail.example.com --port 995
+    mail-enum mail.example.com --port 995
+    mail-enum mail.example.com --protocol smtp --port 25
 
     # Same, but force STARTTLS on the plaintext port and inspect the cert anyway
-    pop3imap-enum mail.example.com --port 143 --protocol imap --tls starttls
+    mail-enum mail.example.com --port 143 --protocol imap --tls starttls
 
-    # Verify one credential pair (does not touch the mailbox beyond STAT/LIST)
-    pop3imap-enum mail.example.com --port 993 --protocol imap -u alice -p 'Summer2024!'
+    # Verify one credential pair
+    mail-enum mail.example.com --port 993 --protocol imap -u alice -p 'Summer2024!'
 
-    # Opt-in username-enumeration oracle check, throttled
-    pop3imap-enum mail.example.com --port 110 --user-enum users.txt --rate-limit 2
+    # Opt-in username-enumeration oracle check, throttled (SMTP: VRFY/EXPN/RCPT)
+    mail-enum mail.example.com --port 110 --user-enum users.txt --rate-limit 2
+    mail-enum mail.example.com --protocol smtp --user-enum users.txt --user-enum-method rcpt --mail-domain example.com
 
     # Explicit, throttled multi-credential test (NOT on by default)
-    pop3imap-enum mail.example.com --port 995 --user-pass-list pairs.txt --allow-bruteforce --rate-limit 1
+    mail-enum mail.example.com --port 995 --user-pass-list pairs.txt --allow-bruteforce --rate-limit 1
+
+    # SMTP open-relay test (stops before DATA - never actually sends a message)
+    mail-enum mail.example.com --protocol smtp --port 25 --open-relay-test
 
     # Machine-readable output (shared cross-tool finding schema)
-    pop3imap-enum mail.example.com --port 993 --protocol imap --json
+    mail-enum mail.example.com --port 993 --protocol imap --json
 """
 
 from __future__ import annotations
@@ -41,12 +47,12 @@ from typing import List, Optional, Tuple
 
 from .common import Reporter, RateLimiter, render_markdown_report
 from .credsfile import CredsFileError, load_creds_file
-from .scanner import pop3_scan, imap_scan
+from .scanner import pop3_scan, imap_scan, smtp_scan, sieve_scan
 
 
 def get_tool_version() -> str:
     try:
-        return importlib_metadata.version("pop3imap-enum")
+        return importlib_metadata.version("mail-enum")
     except importlib_metadata.PackageNotFoundError:
         return "0.0.0+unknown"
 
@@ -81,24 +87,29 @@ def read_pairs(path: str) -> List[Tuple[str, str]]:
 def default_port(protocol: str, tls_mode: str) -> int:
     if protocol == "pop3":
         return 995 if tls_mode == "implicit" else 110
-    return 993 if tls_mode == "implicit" else 143
+    if protocol == "imap":
+        return 993 if tls_mode == "implicit" else 143
+    if protocol == "smtp":
+        return 465 if tls_mode == "implicit" else 25
+    return 4190  # sieve - no standardized implicit-TLS port
 
 
 def build_parser() -> argparse.ArgumentParser:
     parser = argparse.ArgumentParser(
-        prog="pop3imap-enum",
-        description="Standalone POP3/IMAP(S) enumeration tool",
+        prog="mail-enum",
+        description="Standalone mail-service enumeration tool (POP3/IMAP(S), SMTP(S), ManageSieve)",
         formatter_class=argparse.ArgumentDefaultsHelpFormatter,
     )
     parser.add_argument("target", help="Target host/IP")
-    parser.add_argument("--protocol", choices=["pop3", "imap"], default="pop3", help="Which protocol to speak")
+    parser.add_argument("--protocol", choices=["pop3", "imap", "smtp", "sieve"], default="pop3",
+                         help="Which protocol to speak")
     parser.add_argument("--port", type=_int_range(1, 65535), default=None,
-                         help="Port (default: 110/995 for pop3, 143/993 for imap, depending on --tls)")
+                         help="Port (default: 110/995 pop3, 143/993 imap, 25/465 smtp, 4190 sieve, depending on --tls)")
     parser.add_argument("--tls", choices=["auto", "implicit", "starttls", "none"], default="auto",
-                         help="auto: implicit TLS on 995/993, else try STARTTLS/STLS opportunistically")
+                         help="auto: implicit TLS on 995/993/465, else try STARTTLS/STLS opportunistically")
     parser.add_argument("--insecure-tls", action="store_true",
                          help="Proceed with TLS even if the certificate fails to verify (cert details are still "
-                              "reported either way; this only affects whether credentials are sent over that channel)")
+                              "reported either way; this only affects whether credentials/probes are sent over that channel)")
     parser.add_argument("--connect-timeout", type=float, default=10.0, help="TCP connect timeout (seconds)")
     parser.add_argument("--timeout", type=float, default=15.0, help="Per-read timeout (seconds)")
     parser.add_argument("--no-color", action="store_true", help="Disable colored output")
@@ -110,8 +121,8 @@ def build_parser() -> argparse.ArgumentParser:
 
     cred_group = parser.add_argument_group("credentials")
     cred_group.add_argument("-u", "--user", help="Username for a single credential verify")
-    cred_group.add_argument("-p", "--password", default=os.environ.get("POP3IMAP_PASSWORD"),
-                             help="Password (or set POP3IMAP_PASSWORD - a value on the command line is visible "
+    cred_group.add_argument("-p", "--password", default=os.environ.get("MAIL_ENUM_PASSWORD"),
+                             help="Password (or set MAIL_ENUM_PASSWORD - a value on the command line is visible "
                                   "to other local users via ps and lands in shell history)")
     cred_group.add_argument("--password-file", metavar="FILE",
                              help="Read the password from the first line of FILE instead of -p/the environment")
@@ -131,10 +142,23 @@ def build_parser() -> argparse.ArgumentParser:
     # which can trip IDS/lockout policies on a real target - use --rate-limit.
     action_group.add_argument("--user-enum", metavar="WORDLIST",
                                help="[LOUD: one connection per candidate] Username-enumeration oracle check "
-                                    "(POP3 USER / IMAP LOGIN response-difference heuristic) against a wordlist")
+                                    "(POP3 USER / IMAP LOGIN / SMTP VRFY-EXPN-RCPT response-difference heuristic) "
+                                    "against a wordlist. Not supported for --protocol sieve.")
+    action_group.add_argument("--user-enum-method", choices=["vrfy", "expn", "rcpt"], default="vrfy",
+                               help="SMTP only: which command --user-enum probes with")
+    action_group.add_argument("--mail-domain", metavar="DOMAIN",
+                               help="SMTP --user-enum-method rcpt only: domain to build <candidate>@DOMAIN from "
+                                    "(default: the target hostname)")
+    action_group.add_argument("--ehlo-domain", default="mail-enum.invalid", metavar="DOMAIN",
+                               help="SMTP only: domain name sent in EHLO/HELO")
+    action_group.add_argument("--open-relay-test", action="store_true",
+                               help="[quiet: one connection, MAIL FROM/RCPT TO/RSET - never DATA, nothing is ever "
+                                    "actually sent] SMTP only: test whether the server relays third-party mail unauthenticated")
+    action_group.add_argument("--relay-test-to", default="relay-test@relay-test.invalid", metavar="ADDRESS",
+                               help="SMTP --open-relay-test only: the unrelated external recipient address to probe with")
     action_group.add_argument("--fetch-headers", type=_int_range(0, 10000), default=0, metavar="N",
-                               help="[moderate] After a successful login, fetch up to N header lines/messages "
-                                    "from the first few messages (0 = don't)")
+                               help="[moderate] POP3/IMAP only: after a successful login, fetch up to N header "
+                                    "lines/messages from the first few messages (0 = don't)")
     action_group.add_argument("--max-mailboxes", type=_int_range(1, 10000), default=50,
                                help="IMAP only: cap on how many mailboxes to run STATUS against")
 
@@ -176,18 +200,17 @@ def main(argv: Optional[List[str]] = None) -> int:
     elif user and password is not None:
         creds = [(user, password)]
     elif user and password is None:
-        reporter.warn_stderr("-u/--user given with no password (-p/--password-file/--creds-file/POP3IMAP_PASSWORD) - skipping credential verify")
+        reporter.warn_stderr("-u/--user given with no password (-p/--password-file/--creds-file/MAIL_ENUM_PASSWORD) - skipping credential verify")
 
     user_enum_list = read_lines(args.user_enum) if args.user_enum else None
     rate_limiter = RateLimiter(args.rate_limit) if args.rate_limit else None
 
-    common_kwargs = dict(
+    shared_kwargs = dict(
         tls_mode=args.tls,
         insecure_tls=args.insecure_tls,
         connect_timeout=args.connect_timeout,
         read_timeout=args.timeout,
         rate_limiter=rate_limiter,
-        user_enum_list=user_enum_list,
         creds=creds or None,
         allow_bruteforce=args.allow_bruteforce,
         max_consecutive_failures=args.max_consecutive_failures,
@@ -196,9 +219,18 @@ def main(argv: Optional[List[str]] = None) -> int:
 
     try:
         if args.protocol == "pop3":
-            pop3_scan(args.target, port, fetch_top=args.fetch_headers, **common_kwargs)
+            pop3_scan(args.target, port, user_enum_list=user_enum_list, fetch_top=args.fetch_headers, **shared_kwargs)
+        elif args.protocol == "imap":
+            imap_scan(args.target, port, user_enum_list=user_enum_list, fetch_headers_n=args.fetch_headers,
+                      max_mailboxes=args.max_mailboxes, **shared_kwargs)
+        elif args.protocol == "smtp":
+            smtp_scan(args.target, port, user_enum_list=user_enum_list, user_enum_method=args.user_enum_method,
+                      mail_domain=args.mail_domain, open_relay_test=args.open_relay_test,
+                      relay_test_to=args.relay_test_to, ehlo_domain=args.ehlo_domain, **shared_kwargs)
         else:
-            imap_scan(args.target, port, fetch_headers_n=args.fetch_headers, max_mailboxes=args.max_mailboxes, **common_kwargs)
+            if user_enum_list:
+                reporter.warn_stderr("--user-enum is not supported for --protocol sieve - ignoring")
+            sieve_scan(args.target, port, **shared_kwargs)
     except Exception as e:  # noqa: BLE001 - this is the top-level CLI boundary
         reporter.fail(f"Scan failed: {e}")
         if not (args.json or args.report):

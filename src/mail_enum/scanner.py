@@ -1,7 +1,7 @@
-"""Scan phases for POP3 and IMAP, shared enumeration/credential-check logic,
-and lockout-aware throttled login testing. Pure functions over the wire
-clients + a Reporter - no argparse here, so this is unit-testable directly
-against the fake servers in tests/.
+"""Scan phases for POP3, IMAP, SMTP and ManageSieve, shared enumeration/
+credential-check logic, and lockout-aware throttled login testing. Pure
+functions over the wire clients + a Reporter - no argparse here, so this is
+unit-testable directly against the fake servers in tests/.
 """
 
 from __future__ import annotations
@@ -12,6 +12,8 @@ from typing import Callable, Dict, List, Optional, Tuple
 
 from . import pop3 as pop3mod
 from . import imap as imapmod
+from . import smtp as smtpmod
+from . import sieve as sievemod
 from .common import Reporter, RateLimiter
 from .tlsinfo import parse_cert
 from .wire import ConnectionClosed, ProtocolError
@@ -37,11 +39,13 @@ def _random_username() -> str:
 # --------------------------------------------------------------------------- #
 
 def decide_tls(protocol: str, port: int, tls_mode: str) -> str:
-    """tls_mode: 'auto' | 'implicit' | 'starttls' | 'none' -> resolved to 'implicit'/'starttls'/'none'."""
+    """tls_mode: 'auto' | 'implicit' | 'starttls' | 'none' -> resolved to 'implicit'/'starttls'/'none'.
+    ManageSieve (RFC 5804) has no standardized implicit-TLS port, so 'auto' always
+    resolves it to 'starttls' there unless the caller explicitly asks for 'implicit'."""
     if tls_mode != "auto":
         return tls_mode
-    implicit_ports = {"pop3": 995, "imap": 993}
-    return "implicit" if port == implicit_ports[protocol] else "starttls"
+    implicit_ports = {"pop3": 995, "imap": 993, "smtp": 465}
+    return "implicit" if port == implicit_ports.get(protocol) else "starttls"
 
 
 def report_tls(reporter: Reporter, target: str, sock, cert_days_warn: int = 30) -> None:
@@ -660,3 +664,384 @@ def imap_post_auth(reporter: Reporter, target: str, client, max_mailboxes: int =
                 reporter.add_finding(target, "mailbox-headers", "info", {"count": len(fetch_resp.literals)},
                                       description=f"Fetched header blocks for {len(fetch_resp.literals)} message(s)")
     return results
+
+
+# --------------------------------------------------------------------------- #
+# SMTP
+# --------------------------------------------------------------------------- #
+
+SMTP_USER_EXISTS_CODES = {250, 251}
+SMTP_USER_AMBIGUOUS_CODES = {252}
+
+
+def _smtp_user_exists_signal(resp) -> bool:
+    """True only for an unambiguous "this address/user is deliverable" response
+    (250/251). 252 ("cannot VRFY, but will accept and attempt delivery") and any
+    5xx are both treated as "not confirmed" - the common, non-leaking posture -
+    so only a real differential (vs. the random control) is reported."""
+    return resp.code in SMTP_USER_EXISTS_CODES
+
+
+def smtp_scan(
+    host: str, port: int, *,
+    tls_mode: str = "auto",
+    insecure_tls: bool = False,
+    connect_timeout: float = 10.0,
+    read_timeout: float = 15.0,
+    rate_limiter: Optional[RateLimiter] = None,
+    user_enum_list: Optional[List[str]] = None,
+    user_enum_method: str = "vrfy",
+    mail_domain: Optional[str] = None,
+    creds: Optional[List[Tuple[str, str]]] = None,
+    allow_bruteforce: bool = False,
+    max_consecutive_failures: int = 5,
+    open_relay_test: bool = False,
+    relay_test_to: str = "relay-test@relay-test.invalid",
+    ehlo_domain: str = "mail-enum.invalid",
+    reporter: Optional[Reporter] = None,
+) -> Dict:
+    reporter = reporter or Reporter()
+    target = f"{host}:{port}"
+    tls_method = decide_tls("smtp", port, tls_mode)
+    mail_domain = mail_domain or host
+    summary: Dict = {"target": target, "protocol": "smtp"}
+
+    def raw_connect():
+        c = smtpmod.SmtpClient(host, port, connect_timeout, read_timeout)
+        c.connect()
+        return c
+
+    verified, verify_error = True, None
+    starttls_offered = False
+
+    if tls_method == "implicit":
+        # Implicit TLS (465/SMTPS): the server speaks TLS from byte zero.
+        verified, verify_error = probe_tls_verification(raw_connect, host, "implicit")
+        client = raw_connect()
+        upgrade_main(client.sock, host, "implicit", verified, verify_error)
+        client.read_banner()
+    else:
+        client = raw_connect()
+        client.read_banner()
+
+    reporter.display(f"Connected to {target}/smtp")
+    reporter.highlight(f"Banner: {client.banner}")
+    summary["banner"] = client.banner
+    reporter.add_finding(target, "banner", "info", client.banner, description="SMTP greeting banner")
+
+    ehlo_resp = client.ehlo(ehlo_domain)
+    if not ehlo_resp.ok:
+        reporter.display("EHLO not supported - falling back to HELO (no extension/AUTH info available)")
+        client.helo(ehlo_domain)
+        exts, auth_mechs = [], []
+    else:
+        exts, auth_mechs = smtpmod.parse_ehlo(ehlo_resp)
+    starttls_offered = "STARTTLS" in exts
+
+    def log_caps(exts_list, auth_list):
+        reporter.highlight(f"Extensions: {', '.join(exts_list) if exts_list else '(none - no EHLO support)'}")
+        if auth_list:
+            reporter.display(f"  AUTH mechanisms: {', '.join(auth_list)}")
+        reporter.add_finding(target, "capabilities", "info", {"extensions": exts_list, "auth_mechanisms": auth_list},
+                              description="SMTP EHLO response")
+
+    log_caps(exts, auth_mechs)
+
+    if tls_method == "starttls":
+        if starttls_offered:
+            def starttls_predance():
+                c = raw_connect()
+                c.read_banner()
+                c.ehlo(ehlo_domain)
+                c.starttls()
+                return c
+
+            verified, verify_error = probe_tls_verification(starttls_predance, host, "starttls")
+            resp = client.starttls()
+            if resp.ok:
+                upgrade_main(client.sock, host, "starttls", verified, verify_error)
+                ehlo_resp = client.ehlo(ehlo_domain)  # must re-fetch post-STARTTLS (RFC 3207)
+                exts, auth_mechs = smtpmod.parse_ehlo(ehlo_resp)
+                log_caps(exts, auth_mechs)
+            else:
+                reporter.fail(f"STARTTLS failed: {resp.text}")
+        else:
+            reporter.display("STARTTLS not offered - continuing in plaintext (pass --tls implicit/none to change this)")
+    report_tls(reporter, target, client.sock)
+
+    if not client.sock.tls.active and auth_mechs:
+        reporter.add_finding(target, "cleartext-auth-possible", "high", {"auth_mechanisms": auth_mechs},
+                              description="AUTH is offered with no TLS active; credentials sent via AUTH PLAIN/LOGIN "
+                                           "would cross the network in the clear (or lightly obfuscated)",
+                              recommendation="Require STARTTLS (or implicit TLS) before advertising/accepting AUTH.")
+    summary["extensions"] = exts
+    summary["auth_mechanisms"] = auth_mechs
+    summary["tls"] = client.sock.tls.active
+
+    tls = client.sock.tls
+    if tls.active and not tls.verified and not insecure_tls and (user_enum_list or creds or open_relay_test):
+        reporter.fail("TLS certificate did not verify and --insecure-tls was not passed - refusing to send any "
+                      "username-enumeration probes, credentials, or open-relay test traffic over this channel.")
+        reporter.add_finding(target, "credentials-withheld-unverified-tls", "medium", {"verify_error": tls.verify_error},
+                              description="Username-enumeration/credential/open-relay testing was skipped because the "
+                                           "TLS certificate did not validate and --insecure-tls was not given",
+                              recommendation="Fix the certificate, or re-run with --insecure-tls once you've confirmed "
+                                             "out-of-band that this is the right server.")
+        user_enum_list = None
+        creds = None
+        open_relay_test = False
+
+    def connect_like_main():
+        c = raw_connect()
+        if tls_method == "implicit":
+            upgrade_main(c.sock, host, "implicit", verified, verify_error)
+            c.read_banner()
+        else:
+            c.read_banner()
+            c.ehlo(ehlo_domain)
+            if starttls_offered and tls_method == "starttls":
+                sresp = c.starttls()
+                if sresp.ok:
+                    upgrade_main(c.sock, host, "starttls", verified, verify_error)
+        c.ehlo(ehlo_domain)
+        return c
+
+    hits: List[str] = []
+    if user_enum_list:
+        if user_enum_method == "vrfy":
+            def probe(name: str):
+                c = connect_like_main()
+                start = time.monotonic()
+                try:
+                    resp = c.vrfy(name)
+                finally:
+                    elapsed = time.monotonic() - start
+                    c.quit()
+                    c.close()
+                return _smtp_user_exists_signal(resp), f"{resp.code} {resp.text}", elapsed
+        elif user_enum_method == "expn":
+            def probe(name: str):
+                c = connect_like_main()
+                start = time.monotonic()
+                try:
+                    resp = c.expn(name)
+                finally:
+                    elapsed = time.monotonic() - start
+                    c.quit()
+                    c.close()
+                return _smtp_user_exists_signal(resp), f"{resp.code} {resp.text}", elapsed
+        else:  # rcpt
+            def probe(name: str):
+                c = connect_like_main()
+                c.mail_from(f"probe@{ehlo_domain}")
+                start = time.monotonic()
+                try:
+                    resp = c.rcpt_to(f"{name}@{mail_domain}")
+                finally:
+                    elapsed = time.monotonic() - start
+                    c.rset()
+                    c.quit()
+                    c.close()
+                return _smtp_user_exists_signal(resp), f"{resp.code} {resp.text}", elapsed
+
+        reporter.display(f"Enumerating {len(user_enum_list)} candidate username(s) via {user_enum_method.upper()} "
+                          "(one connection per attempt)...")
+        hits = enum_candidates(reporter, target, user_enum_list, probe, rate_limiter)
+    summary["user_enum_hits"] = hits
+
+    valid_creds: List[Tuple[str, str]] = []
+    if creds:
+        def attempt(user: str, password: str):
+            c = connect_like_main()
+            try:
+                if "PLAIN" in auth_mechs or not auth_mechs:
+                    resp = c.auth_plain(user, password)
+                else:
+                    resp = c.auth_login(user, password)
+                return resp.ok, f"{resp.code} {resp.text}"
+            finally:
+                c.quit()
+                c.close()
+
+        valid_creds = verify_credentials(reporter, target, creds, attempt, allow_bruteforce, rate_limiter, max_consecutive_failures)
+    summary["valid_creds"] = [u for u, _ in valid_creds]
+
+    if open_relay_test:
+        reporter.display("Open-relay test: MAIL FROM/RCPT TO an unrelated external address, unauthenticated "
+                          "(stops before DATA - no message is ever actually sent)")
+        c = connect_like_main()
+        try:
+            from_resp = c.mail_from(f"relaytest-{secrets.token_hex(4)}@relay-test.invalid")
+            rcpt_resp = c.rcpt_to(relay_test_to)
+            relay_open = from_resp.ok and rcpt_resp.ok
+            c.rset()
+            summary["open_relay"] = relay_open
+            if relay_open:
+                reporter.highlight("Server ACCEPTED an unauthenticated relay to an unrelated external domain - OPEN RELAY")
+                reporter.add_finding(target, "open-relay", "critical",
+                                      {"mail_from_response": f"{from_resp.code} {from_resp.text}",
+                                       "rcpt_to_response": f"{rcpt_resp.code} {rcpt_resp.text}",
+                                       "relay_test_to": relay_test_to},
+                                      description="MAIL FROM/RCPT TO for an unrelated external domain was accepted "
+                                                   "without authentication - this server will relay third-party mail",
+                                      recommendation="Restrict relaying to authenticated users and/or known local "
+                                                     "domains/networks (smtpd_relay_restrictions or equivalent).")
+            else:
+                reporter.fail(f"Relay refused: MAIL FROM {from_resp.code}, RCPT TO {rcpt_resp.code}")
+        finally:
+            c.quit()
+            c.close()
+
+    client.quit()
+    client.close()
+    return summary
+
+
+# --------------------------------------------------------------------------- #
+# ManageSieve (RFC 5804)
+# --------------------------------------------------------------------------- #
+
+def sieve_scan(
+    host: str, port: int, *,
+    tls_mode: str = "auto",
+    insecure_tls: bool = False,
+    connect_timeout: float = 10.0,
+    read_timeout: float = 15.0,
+    creds: Optional[List[Tuple[str, str]]] = None,
+    allow_bruteforce: bool = False,
+    rate_limiter: Optional[RateLimiter] = None,
+    max_consecutive_failures: int = 5,
+    reporter: Optional[Reporter] = None,
+) -> Dict:
+    reporter = reporter or Reporter()
+    target = f"{host}:{port}"
+    tls_method = decide_tls("sieve", port, tls_mode)
+    summary: Dict = {"target": target, "protocol": "sieve"}
+
+    def raw_connect():
+        c = sievemod.SieveClient(host, port, connect_timeout, read_timeout)
+        c.connect()
+        return c
+
+    verified, verify_error = True, None
+
+    if tls_method == "implicit":
+        verified, verify_error = probe_tls_verification(raw_connect, host, "implicit")
+        client = raw_connect()
+        upgrade_main(client.sock, host, "implicit", verified, verify_error)
+        greeting = client.read_greeting()
+    else:
+        client = raw_connect()
+        greeting = client.read_greeting()
+
+    reporter.display(f"Connected to {target}/sieve")
+    caps, sasl = sievemod.parse_capabilities(greeting.lines)
+    starttls_offered = "STARTTLS" in caps
+    reporter.highlight(f"Capabilities: {', '.join(caps)}")
+    if sasl:
+        reporter.display(f"  SASL mechanisms: {', '.join(sasl)}")
+    reporter.add_finding(target, "capabilities", "info", {"capabilities": caps, "sasl": sasl},
+                          description="ManageSieve greeting capabilities")
+    summary["banner"] = greeting.lines
+
+    if tls_method == "starttls":
+        if starttls_offered:
+            def starttls_predance():
+                c = raw_connect()
+                c.read_greeting()
+                c.starttls()
+                return c
+
+            verified, verify_error = probe_tls_verification(starttls_predance, host, "starttls")
+            resp = client.starttls()
+            if resp.ok:
+                upgrade_main(client.sock, host, "starttls", verified, verify_error)
+                cap_resp = client.capability()
+                caps, sasl = sievemod.parse_capabilities(cap_resp.lines)
+                reporter.highlight(f"Capabilities (post-STARTTLS): {', '.join(caps)}")
+                reporter.add_finding(target, "capabilities", "info", {"capabilities": caps, "sasl": sasl},
+                                      description="ManageSieve CAPABILITY response after STARTTLS")
+            else:
+                reporter.fail(f"STARTTLS failed: {resp.text}")
+        else:
+            reporter.display("STARTTLS not offered - continuing in plaintext (pass --tls implicit/none to change this)")
+    report_tls(reporter, target, client.sock)
+
+    if not client.sock.tls.active and sasl:
+        reporter.add_finding(target, "cleartext-auth-possible", "high", {"sasl": sasl},
+                              description="SASL mechanisms are offered with no TLS active; credentials sent via "
+                                           "AUTHENTICATE would cross the network in the clear",
+                              recommendation="Require STARTTLS before allowing AUTHENTICATE.")
+    summary["capabilities"] = caps
+    summary["sasl"] = sasl
+    summary["tls"] = client.sock.tls.active
+
+    tls = client.sock.tls
+    if tls.active and not tls.verified and not insecure_tls and creds:
+        reporter.fail("TLS certificate did not verify and --insecure-tls was not passed - refusing to send "
+                      "credentials over this channel.")
+        reporter.add_finding(target, "credentials-withheld-unverified-tls", "medium", {"verify_error": tls.verify_error},
+                              description="Credential testing was skipped because the TLS certificate did not "
+                                           "validate and --insecure-tls was not given",
+                              recommendation="Fix the certificate, or re-run with --insecure-tls once you've confirmed "
+                                             "out-of-band that this is the right server.")
+        creds = None
+
+    valid_creds: List[Tuple[str, str]] = []
+    if creds:
+        def connect_like_main():
+            c = raw_connect()
+            if tls_method == "implicit":
+                upgrade_main(c.sock, host, "implicit", verified, verify_error)
+                c.read_greeting()
+            else:
+                c.read_greeting()
+                if starttls_offered and tls_method == "starttls":
+                    sresp = c.starttls()
+                    if sresp.ok:
+                        upgrade_main(c.sock, host, "starttls", verified, verify_error)
+                        c.capability()
+            return c
+
+        def attempt(user: str, password: str):
+            c = connect_like_main()
+            try:
+                resp = c.authenticate_plain(user, password)
+                return resp.ok, resp.text
+            finally:
+                c.logout()
+                c.close()
+
+        valid_creds = verify_credentials(reporter, target, creds, attempt, allow_bruteforce, rate_limiter, max_consecutive_failures)
+    summary["valid_creds"] = [u for u, _ in valid_creds]
+
+    if valid_creds:
+        user, password = valid_creds[0]
+        c = raw_connect()
+        try:
+            if tls_method == "implicit":
+                upgrade_main(c.sock, host, "implicit", verified, verify_error)
+                c.read_greeting()
+            else:
+                c.read_greeting()
+                if starttls_offered and tls_method == "starttls":
+                    sresp = c.starttls()
+                    if sresp.ok:
+                        upgrade_main(c.sock, host, "starttls", verified, verify_error)
+                        c.capability()
+            auth_resp = c.authenticate_plain(user, password)
+            if auth_resp.ok:
+                list_resp = c.listscripts()
+                scripts = [sievemod.parse_script_name(ln) for ln in list_resp.lines]
+                summary["scripts"] = scripts
+                reporter.highlight(f"Found {len(scripts)} sieve script(s)")
+                if scripts:
+                    reporter.add_finding(target, "sieve-scripts", "info", {"scripts": scripts},
+                                          description=f"Enumerated {len(scripts)} sieve script(s) via LISTSCRIPTS")
+        finally:
+            c.logout()
+            c.close()
+
+    client.logout()
+    client.close()
+    return summary

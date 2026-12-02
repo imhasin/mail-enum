@@ -5,4 +5,4 @@ __pycache__/
 build/
 dist/
 .pytest_cache/
-src/pop3imap_enum/_version.py
+src/mail_enum/_version.py

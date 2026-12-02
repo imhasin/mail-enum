@@ -5,14 +5,13 @@ behavior (plus a few deliberately hostile variants) to exercise the client.
 
 from __future__ import annotations
 
+import base64
 import datetime
-import ipaddress
 import re
 import socket
 import ssl
 import threading
-from dataclasses import dataclass, field
-from typing import Callable, List, Optional
+from typing import Callable
 
 from cryptography import x509
 from cryptography.hazmat.primitives import hashes, serialization
@@ -237,7 +236,6 @@ def pop3_lockout_handler():
 
     def handler(conn: socket.socket):
         _sendall(conn, "+OK ready\r\n")
-        user = None
         while True:
             line = _recv_line(conn)
             cmd, _, rest = line.partition(" ")
@@ -245,7 +243,6 @@ def pop3_lockout_handler():
             if cmd == "CAPA":
                 _sendall(conn, "+OK\r\nUSER\r\n.\r\n")
             elif cmd == "USER":
-                user = rest.strip()
                 _sendall(conn, "+OK\r\n")
             elif cmd == "PASS":
                 state["failures"] += 1
@@ -379,7 +376,6 @@ def imap_basic_handler(users=None, starttls=True, mailboxes=None):
                 conn = ctx.wrap_socket(conn, server_side=True)
                 conn.settimeout(5)
                 tls_active = True
-                starttls_now = True
             elif cmd == "LOGIN":
                 import shlex
 
@@ -486,5 +482,244 @@ def imap_starttls_injection_handler():
             tls_conn.sendall(f"{tag} OK bye\r\n".encode())
         except Exception:
             pass
+
+    return handler
+
+
+# --------------------------------------------------------------------------- #
+# SMTP fakes
+# --------------------------------------------------------------------------- #
+
+def _smtp_tls_wrap(conn):
+    cert_pem, key_pem = make_self_signed_cert()
+    ctx = ssl.SSLContext(ssl.PROTOCOL_TLS_SERVER)
+    import tempfile, os
+
+    with tempfile.NamedTemporaryFile(suffix=".pem", delete=False) as cf, tempfile.NamedTemporaryFile(suffix=".pem", delete=False) as kf:
+        cf.write(cert_pem)
+        kf.write(key_pem)
+        cf.flush()
+        kf.flush()
+        ctx.load_cert_chain(cf.name, kf.name)
+    os.unlink(cf.name)
+    os.unlink(kf.name)
+    wrapped = ctx.wrap_socket(conn, server_side=True)
+    wrapped.settimeout(5)
+    return wrapped
+
+
+def smtp_basic_handler(starttls=True, users=None, mailboxes=("alice", "bob"), relay_open=False):
+    users = users or {"alice": "Summer2024!"}
+
+    def handler(conn: socket.socket):
+        _sendall(conn, "220 mail.test.invalid ESMTP ready\r\n")
+        tls_active = not starttls
+        while True:
+            line = _recv_line(conn)
+            parts = line.split(None, 1)
+            if not parts:
+                continue
+            cmd = parts[0].upper()
+            rest = parts[1] if len(parts) > 1 else ""
+            if cmd in ("EHLO", "HELO"):
+                exts = ["PIPELINING", "8BITMIME"]
+                if starttls and not tls_active:
+                    exts.append("STARTTLS")
+                exts.append("AUTH PLAIN LOGIN" if tls_active or not starttls else "AUTH")
+                if cmd == "HELO":
+                    _sendall(conn, "250 mail.test.invalid\r\n")
+                else:
+                    body = "\r\n".join(["250-mail.test.invalid"] + [f"250-{e}" for e in exts[:-1]] + [f"250 {exts[-1]}"])
+                    _sendall(conn, body + "\r\n")
+            elif cmd == "STARTTLS" and starttls and not tls_active:
+                _sendall(conn, "220 Ready to start TLS\r\n")
+                conn = _smtp_tls_wrap(conn)
+                tls_active = True
+            elif cmd == "VRFY":
+                name = rest.strip()
+                if name in mailboxes:
+                    _sendall(conn, f"250 {name}@mail.test.invalid\r\n")
+                else:
+                    _sendall(conn, "550 No such user here\r\n")
+            elif cmd == "EXPN":
+                name = rest.strip()
+                if name in mailboxes:
+                    _sendall(conn, f"250 {name}@mail.test.invalid\r\n")
+                else:
+                    _sendall(conn, "550 No such user here\r\n")
+            elif cmd == "AUTH":
+                auth_parts = rest.split(None, 1)
+                mech = auth_parts[0].upper() if auth_parts else ""
+                if mech == "PLAIN":
+                    token = auth_parts[1] if len(auth_parts) > 1 else _recv_line(conn)
+                    try:
+                        decoded = base64.b64decode(token).split(b"\x00")
+                        user = decoded[1].decode(); password = decoded[2].decode()
+                    except Exception:
+                        user, password = "", ""
+                    if users.get(user) == password:
+                        _sendall(conn, "235 Authentication successful\r\n")
+                    else:
+                        _sendall(conn, "535 Authentication failed\r\n")
+                elif mech == "LOGIN":
+                    _sendall(conn, "334 VXNlcm5hbWU6\r\n")
+                    user = base64.b64decode(_recv_line(conn)).decode("utf-8", "replace")
+                    _sendall(conn, "334 UGFzc3dvcmQ6\r\n")
+                    password = base64.b64decode(_recv_line(conn)).decode("utf-8", "replace")
+                    if users.get(user) == password:
+                        _sendall(conn, "235 Authentication successful\r\n")
+                    else:
+                        _sendall(conn, "535 Authentication failed\r\n")
+                else:
+                    _sendall(conn, "504 Unrecognized authentication type\r\n")
+            elif cmd == "MAIL":
+                _sendall(conn, "250 OK\r\n")
+            elif cmd == "RCPT":
+                # rest looks like "TO:<name@domain>"
+                import re as _re
+
+                m = _re.search(r"<([^@>]+)@([^>]+)>", rest)
+                if not m:
+                    _sendall(conn, "501 Syntax error\r\n")
+                    continue
+                local, domain = m.group(1), m.group(2)
+                if relay_open:
+                    _sendall(conn, "250 OK\r\n")
+                elif domain == "mail.test.invalid" and local in mailboxes:
+                    _sendall(conn, "250 OK\r\n")
+                elif domain == "mail.test.invalid":
+                    _sendall(conn, "550 No such user here\r\n")
+                else:
+                    _sendall(conn, "554 Relay access denied\r\n")
+            elif cmd == "RSET":
+                _sendall(conn, "250 OK\r\n")
+            elif cmd == "QUIT":
+                _sendall(conn, "221 Bye\r\n")
+                return
+            else:
+                _sendall(conn, "502 Command not implemented\r\n")
+
+    return handler
+
+
+def smtp_lockout_handler():
+    state = {"failures": 0}
+
+    def handler(conn: socket.socket):
+        _sendall(conn, "220 ready\r\n")
+        while True:
+            line = _recv_line(conn)
+            parts = line.split(None, 1)
+            cmd = parts[0].upper() if parts else ""
+            rest = parts[1] if len(parts) > 1 else ""
+            if cmd in ("EHLO", "HELO"):
+                _sendall(conn, "250-mail.test.invalid\r\n250 AUTH PLAIN\r\n")
+            elif cmd == "AUTH":
+                auth_parts = rest.split(None, 1)
+                if auth_parts and auth_parts[0].upper() == "PLAIN":
+                    state["failures"] += 1
+                    if state["failures"] >= 2:
+                        _sendall(conn, "421 4.7.0 too many failed attempts, try again later\r\n")
+                    else:
+                        _sendall(conn, "535 Authentication failed\r\n")
+                else:
+                    _sendall(conn, "504 Unrecognized authentication type\r\n")
+            elif cmd == "QUIT":
+                _sendall(conn, "221 Bye\r\n")
+                return
+            else:
+                _sendall(conn, "502 Command not implemented\r\n")
+
+    return handler
+
+
+def smtp_starttls_injection_handler():
+    def handler(conn: socket.socket):
+        _sendall(conn, "220 ready\r\n")
+        _recv_line(conn)  # EHLO
+        _sendall(conn, "250-mail.test.invalid\r\n250 STARTTLS\r\n")
+        _recv_line(conn)  # STARTTLS
+        conn.sendall(b"220 Ready to start TLS\r\n" + b"250 INJECTED UNTAGGED LINE\r\n")
+        try:
+            tls_conn = _smtp_tls_wrap(conn)
+        except ssl.SSLError:
+            return
+        try:
+            _recv_line(tls_conn)  # EHLO, post-TLS
+            tls_conn.sendall(b"250-mail.test.invalid\r\n250 OK\r\n")
+            _recv_line(tls_conn)
+            tls_conn.sendall(b"221 Bye\r\n")
+        except Exception:
+            pass
+
+    return handler
+
+
+def smtp_hostile_malformed_response_handler():
+    """Sends a banner that doesn't even look like an SMTP reply code - the
+    client must raise cleanly, not crash trying to parse it."""
+
+    def handler(conn: socket.socket):
+        conn.sendall(b"NOT-AN-SMTP-RESPONSE\r\n")
+
+    return handler
+
+
+# --------------------------------------------------------------------------- #
+# ManageSieve fakes
+# --------------------------------------------------------------------------- #
+
+def sieve_basic_handler(starttls=True, users=None, scripts=("vacation", "spam-filter")):
+    users = users or {"alice": "Summer2024!"}
+
+    def greeting(conn, tls_active):
+        lines = [
+            '"IMPLEMENTATION" "mail-enum-fake-sieve"',
+            '"VERSION" "1.0"',
+        ]
+        if starttls and not tls_active:
+            lines.append('"STARTTLS"')
+        if tls_active or not starttls:
+            lines.append('"SASL" "PLAIN"')
+        for l in lines:
+            _sendall(conn, l + "\r\n")
+        _sendall(conn, "OK\r\n")
+
+    def handler(conn: socket.socket):
+        tls_active = not starttls
+        greeting(conn, tls_active)
+        while True:
+            line = _recv_line(conn)
+            cmd, _, rest = line.partition(" ")
+            cmd = cmd.upper()
+            if cmd == "CAPABILITY":
+                greeting(conn, tls_active)
+            elif cmd == "STARTTLS" and starttls and not tls_active:
+                _sendall(conn, "OK\r\n")
+                conn = _smtp_tls_wrap(conn)
+                tls_active = True
+            elif cmd == "AUTHENTICATE":
+                # AUTHENTICATE "PLAIN" "<b64>"
+                import re as _re
+
+                m = _re.match(r'"PLAIN"\s+"([^"]*)"', rest.strip())
+                ok = False
+                if m:
+                    try:
+                        decoded = base64.b64decode(m.group(1)).split(b"\x00")
+                        user = decoded[1].decode(); password = decoded[2].decode()
+                        ok = users.get(user) == password
+                    except Exception:
+                        ok = False
+                _sendall(conn, "OK\r\n" if ok else 'NO "Authentication failed"\r\n')
+            elif cmd == "LISTSCRIPTS":
+                for s in scripts:
+                    _sendall(conn, f'"{s}"\r\n')
+                _sendall(conn, "OK\r\n")
+            elif cmd == "LOGOUT":
+                _sendall(conn, "OK\r\n")
+                return
+            else:
+                _sendall(conn, 'NO "unknown command"\r\n')
 
     return handler

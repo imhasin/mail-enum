@@ -1,12 +1,9 @@
-import os
-import stat
-
 import pytest
 
-from pop3imap_enum.credsfile import CredsFileError, load_creds_file
-from pop3imap_enum.imap import parse_capabilities, auth_mechanisms, parse_list_line, parse_status_line, ImapResponse
-from pop3imap_enum.pop3 import parse_capa, apop_digest
-from pop3imap_enum.tlsinfo import parse_cert
+from mail_enum.credsfile import CredsFileError, load_creds_file
+from mail_enum.imap import parse_capabilities, auth_mechanisms, parse_list_line, parse_status_line, ImapResponse
+from mail_enum.pop3 import parse_capa, apop_digest
+from mail_enum.tlsinfo import parse_cert
 
 from fake_servers import make_self_signed_cert
 import ssl
@@ -117,3 +114,28 @@ def test_parse_cert_extracts_subject_and_self_signed():
 def test_parse_cert_returns_none_for_empty_bytes():
     assert parse_cert(b"") is None
     assert parse_cert(None) is None
+
+
+def test_parse_ehlo_extracts_auth():
+    from mail_enum.smtp import parse_ehlo, SmtpResponse
+
+    resp = SmtpResponse(code=250, ok=True, text="HELP",
+                         lines=["mail.test.invalid", "STARTTLS", "AUTH PLAIN LOGIN", "HELP"])
+    exts, auth = parse_ehlo(resp)
+    assert exts == ["STARTTLS", "AUTH", "HELP"]
+    assert auth == ["PLAIN", "LOGIN"]
+
+
+def test_sieve_parse_script_name_unescapes():
+    from mail_enum.sieve import parse_script_name
+
+    assert parse_script_name('"vacation"') == "vacation"
+    assert parse_script_name('"my \\"quoted\\" script"') == 'my "quoted" script'
+
+
+def test_sieve_parse_capabilities():
+    from mail_enum.sieve import parse_capabilities
+
+    caps, sasl = parse_capabilities(['"IMPLEMENTATION" "Foo"', '"SASL" "PLAIN LOGIN"', '"STARTTLS"'])
+    assert caps == ["IMPLEMENTATION", "SASL", "STARTTLS"]
+    assert sasl == ["PLAIN", "LOGIN"]

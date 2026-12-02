@@ -1,5 +1,5 @@
-from pop3imap_enum.common import Reporter
-from pop3imap_enum.scanner import pop3_scan
+from mail_enum.common import Reporter
+from mail_enum.scanner import pop3_scan
 
 from fake_servers import pop3_basic_handler, pop3_lockout_handler, pop3_userenum_leaky_handler, pop3_stls_injection_handler
 
