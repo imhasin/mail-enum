@@ -1,0 +1,583 @@
+"""Scan phases for POP3 and IMAP, shared enumeration/credential-check logic,
+and lockout-aware throttled login testing. Pure functions over the wire
+clients + a Reporter - no argparse here, so this is unit-testable directly
+against the fake servers in tests/.
+"""
+
+from __future__ import annotations
+
+import secrets
+import time
+from typing import Callable, Dict, List, Optional, Tuple
+
+from . import pop3 as pop3mod
+from . import imap as imapmod
+from .common import Reporter, RateLimiter
+from .tlsinfo import parse_cert
+from .wire import ConnectionClosed, ProtocolError
+
+LOCKOUT_PHRASES = (
+    "too many", "temporarily disabled", "try again later", "account locked",
+    "account is locked", "blocked", "rate limit", "throttle", "suspended",
+    "temporarily blocked", "temporarily unavailable due to",
+)
+
+
+def _is_lockout_text(text: str) -> bool:
+    low = text.lower()
+    return any(p in low for p in LOCKOUT_PHRASES)
+
+
+def _random_username() -> str:
+    return "nx-" + secrets.token_hex(8)
+
+
+# --------------------------------------------------------------------------- #
+# TLS phase - shared decision/upgrade logic
+# --------------------------------------------------------------------------- #
+
+def decide_tls(protocol: str, port: int, tls_mode: str) -> str:
+    """tls_mode: 'auto' | 'implicit' | 'starttls' | 'none' -> resolved to 'implicit'/'starttls'/'none'."""
+    if tls_mode != "auto":
+        return tls_mode
+    implicit_ports = {"pop3": 995, "imap": 993}
+    return "implicit" if port == implicit_ports[protocol] else "starttls"
+
+
+def report_tls(reporter: Reporter, target: str, sock, cert_days_warn: int = 30) -> None:
+    tls = sock.tls
+    if not tls.active:
+        return
+    cert = parse_cert(tls.peer_cert_der)
+    evidence = {
+        "method": tls.method,
+        "protocol": tls.protocol,
+        "cipher": tls.cipher,
+        "verified": tls.verified,
+    }
+    if tls.verify_error:
+        evidence["verify_error"] = tls.verify_error
+    if cert:
+        evidence["cert"] = {
+            "subject": cert.subject,
+            "issuer": cert.issuer,
+            "not_before": cert.not_before,
+            "not_after": cert.not_after,
+            "days_until_expiry": cert.days_until_expiry,
+            "self_signed": cert.self_signed,
+            "signature_algorithm": cert.signature_algorithm,
+            "san_dns_names": cert.san_dns_names,
+            "sha256_fingerprint": cert.sha256_fingerprint,
+        }
+    severity = "info"
+    if not tls.verified:
+        severity = "medium"
+    elif cert and cert.expired:
+        severity = "high"
+    elif cert and cert.days_until_expiry < cert_days_warn:
+        severity = "low"
+    reporter.highlight(f"TLS active ({tls.method}): {tls.protocol} {tls.cipher}, verified={tls.verified}")
+    if cert:
+        reporter.display(f"  cert subject={cert.subject!r} issuer={cert.issuer!r} expires_in={cert.days_until_expiry}d self_signed={cert.self_signed}")
+    if not tls.verified:
+        reporter.fail(f"  certificate did NOT verify: {tls.verify_error}")
+    reporter.add_finding(target, "tls-info", severity, evidence,
+                          description=f"TLS session established via {tls.method}",
+                          recommendation=None if tls.verified else
+                          "Install a certificate chain that validates against a public/trusted CA "
+                          "(or the client's trust store), and keep it renewed before expiry.")
+    if tls.injected_plaintext_detected:
+        reporter.highlight("  leftover plaintext bytes were buffered right before the TLS upgrade - possible STARTTLS command/response injection")
+        reporter.add_finding(target, "starttls-injection-suspected", "high",
+                              {"preview": tls.injected_plaintext_preview},
+                              description="Data arrived on the plaintext channel immediately before the TLS handshake "
+                                           "began; it was discarded rather than trusted, but its presence suggests a "
+                                           "STARTTLS command-injection/response-stuffing attempt (CVE-2011-0411-class) "
+                                           "either by the server or by something on the path to it.",
+                              recommendation="Investigate the network path and server STARTTLS implementation for "
+                                             "buffering/ordering bugs around the plaintext-to-TLS transition.")
+
+
+def _upgrade_with_injection_check(sock, host: str, method: str, verify: bool, reporter: Reporter, target: str) -> None:
+    pending = sock.take_pending_plaintext()
+    sock.upgrade_tls(host, verify=verify, method=method)
+    if pending:
+        sock.tls.injected_plaintext_detected = True
+        sock.tls.injected_plaintext_preview = pending[:200].decode("utf-8", "replace")
+
+
+# --------------------------------------------------------------------------- #
+# Generic username-enumeration oracle (shared by POP3 and IMAP)
+# --------------------------------------------------------------------------- #
+
+def enum_candidates(
+    reporter: Reporter,
+    target: str,
+    candidates: List[str],
+    probe: Callable[[str], Tuple[bool, str, float]],
+    rate_limiter: Optional[RateLimiter] = None,
+    max_candidates: int = 2000,
+) -> List[str]:
+    """`probe(username)` performs one isolated probe (its own connect/disconnect)
+    and returns (accepted, response_text, elapsed_seconds). Flags a candidate as
+    a hit only when its outcome differs from a same-shaped probe against a
+    random, essentially-guaranteed-invalid control username - a plain
+    always-"+OK"/always-"NO" server (the common, non-vulnerable case) produces
+    no hits."""
+    candidates = candidates[:max_candidates]
+    if rate_limiter:
+        rate_limiter.wait()
+    baseline_ok, baseline_text, baseline_elapsed = probe(_random_username())
+    hits: List[str] = []
+    for name in candidates:
+        if rate_limiter:
+            rate_limiter.wait()
+        try:
+            ok, text, elapsed = probe(name)
+        except (ConnectionClosed, TimeoutError, ProtocolError) as e:
+            reporter.display(f"'{name}' - probe failed ({e}); skipping")
+            continue
+        timing_hint = abs(elapsed - baseline_elapsed) > max(0.25, baseline_elapsed * 2)
+        if ok != baseline_ok:
+            reporter.success(f"Possible valid username: '{name}' (response differed from a random control username)")
+            hits.append(name)
+            reporter.add_finding(target, "user-enum", "medium", {"username": name, "response": text},
+                                  description=f"USER/LOGIN response for '{name}' differs from the control probe, "
+                                               "suggesting the server leaks username validity pre-authentication",
+                                  recommendation="Make the authentication failure response identical (text, code and "
+                                                 "timing) regardless of whether the username exists.")
+        elif timing_hint:
+            reporter.display(f"'{name}' - same response as control, but {elapsed:.2f}s vs baseline {baseline_elapsed:.2f}s (weak timing signal, not reported as a finding)")
+        else:
+            reporter.display(f"'{name}' - no difference from control")
+    if not hits:
+        reporter.fail("No username-enumeration oracle detected (every candidate behaved like the control)")
+    return hits
+
+
+# --------------------------------------------------------------------------- #
+# Generic, lockout-aware credential verification
+# --------------------------------------------------------------------------- #
+
+def verify_credentials(
+    reporter: Reporter,
+    target: str,
+    pairs: List[Tuple[str, str]],
+    attempt: Callable[[str, str], Tuple[bool, str]],
+    allow_bruteforce: bool = False,
+    rate_limiter: Optional[RateLimiter] = None,
+    max_consecutive_failures: int = 5,
+) -> List[Tuple[str, str]]:
+    if not pairs:
+        return []
+    if len(pairs) > 1 and not allow_bruteforce:
+        reporter.fail(f"{len(pairs)} credential pairs supplied but --allow-bruteforce was not passed - "
+                      "only testing the first pair. Pass --allow-bruteforce to test the rest (rate-limited).")
+        pairs = pairs[:1]
+
+    valid: List[Tuple[str, str]] = []
+    consecutive_failures = 0
+    for user, password in pairs:
+        if rate_limiter:
+            rate_limiter.wait()
+        ok, text = attempt(user, password)
+        if ok:
+            reporter.success(f"Valid credentials: {user!r} / {'*' * min(len(password), 12)}")
+            valid.append((user, password))
+            reporter.add_finding(target, "credential-verified", "high", {"username": user},
+                                  description=f"Supplied credentials for '{user}' authenticated successfully",
+                                  recommendation="Rotate this credential and enforce MFA or client certificates for mail access.")
+            consecutive_failures = 0
+            continue
+        if _is_lockout_text(text):
+            reporter.fail(f"{user!r} - server response suggests a lockout/rate-limit: {text!r}. Stopping credential testing.")
+            reporter.add_finding(target, "lockout-detected", "info", {"username": user, "response": text},
+                                  description="Server response suggested an account lockout or rate limit; "
+                                               "stopped testing further credentials to avoid making it worse")
+            break
+        consecutive_failures += 1
+        reporter.display(f"{user!r} - authentication failed: {text!r}")
+        if consecutive_failures >= max_consecutive_failures:
+            reporter.fail(f"{consecutive_failures} consecutive failures - stopping to avoid triggering a lockout policy "
+                          f"(raise with --max-consecutive-failures if this is expected).")
+            break
+    return valid
+
+
+# --------------------------------------------------------------------------- #
+# POP3
+# --------------------------------------------------------------------------- #
+
+def pop3_connect_and_greet(host: str, port: int, connect_timeout: float, read_timeout: float, deadline=None):
+    client = pop3mod.Pop3Client(host, port, connect_timeout, read_timeout)
+    client.connect()
+    client.read_banner(deadline=deadline)
+    return client
+
+
+def pop3_capabilities(reporter: Reporter, target: str, client) -> Tuple[List[str], List[str]]:
+    caps_lines = client.capa()
+    if caps_lines is None:
+        reporter.display("CAPA not supported by this server (pre-RFC2449 implementation, or disabled)")
+        return [], []
+    caps, sasl = pop3mod.parse_capa(caps_lines)
+    reporter.highlight(f"Capabilities: {', '.join(caps)}")
+    if sasl:
+        reporter.display(f"  SASL mechanisms: {', '.join(sasl)}")
+    reporter.add_finding(target, "capabilities", "info", {"capabilities": caps, "sasl": sasl},
+                          description="POP3 CAPA response")
+    return caps, sasl
+
+
+def pop3_scan(
+    host: str, port: int, *,
+    tls_mode: str = "auto",
+    insecure_tls: bool = False,
+    connect_timeout: float = 10.0,
+    read_timeout: float = 15.0,
+    rate_limiter: Optional[RateLimiter] = None,
+    user_enum_list: Optional[List[str]] = None,
+    creds: Optional[List[Tuple[str, str]]] = None,
+    allow_bruteforce: bool = False,
+    max_consecutive_failures: int = 5,
+    fetch_top: int = 0,
+    reporter: Optional[Reporter] = None,
+) -> Dict:
+    reporter = reporter or Reporter()
+    target = f"{host}:{port}"
+    tls_method = decide_tls("pop3", port, tls_mode)
+    summary: Dict = {"target": target, "protocol": "pop3"}
+
+    client = pop3_connect_and_greet(host, port, connect_timeout, read_timeout)
+    reporter.display(f"Connected to {target}/pop3")
+    reporter.highlight(f"Banner: {client.banner}")
+    summary["banner"] = client.banner
+    reporter.add_finding(target, "banner", "info", client.banner, description="POP3 greeting banner")
+    if client.apop_challenge:
+        reporter.display(f"  APOP challenge offered: {client.apop_challenge} (MD5 challenge-response auth)")
+        reporter.add_finding(target, "apop-supported", "info", client.apop_challenge,
+                              description="Server offers APOP (challenge-response), avoiding a cleartext password on the wire")
+
+    caps, sasl = pop3_capabilities(reporter, target, client)
+    stls_offered = "STLS" in caps
+
+    if tls_method == "implicit":
+        client.close()
+        client = pop3_connect_and_greet(host, port, connect_timeout, read_timeout)
+        _upgrade_with_injection_check(client.sock, host, "implicit", not insecure_tls, reporter, target)
+        caps, sasl = pop3_capabilities(reporter, target, client)
+    elif tls_method == "starttls":
+        if stls_offered:
+            resp = client.stls()
+            if resp.ok:
+                _upgrade_with_injection_check(client.sock, host, "starttls", not insecure_tls, reporter, target)
+                caps, sasl = pop3_capabilities(reporter, target, client)  # must re-fetch post-STLS
+            else:
+                reporter.fail(f"STLS command failed: {resp.text}")
+        else:
+            reporter.display("STLS not offered - continuing in plaintext (pass --tls implicit/none to change this)")
+    report_tls(reporter, target, client.sock)
+
+    if not client.sock.tls.active and sasl:
+        reporter.add_finding(target, "cleartext-auth-possible", "high", {"sasl": sasl},
+                              description="SASL mechanisms are offered with no TLS active; credentials sent via "
+                                           "AUTH PLAIN/LOGIN (or USER/PASS) would cross the network in the clear",
+                              recommendation="Require STARTTLS (or implicit TLS) before allowing authentication.")
+    summary["capabilities"] = caps
+    summary["sasl"] = sasl
+    summary["tls"] = client.sock.tls.active
+
+    hits: List[str] = []
+    if user_enum_list:
+        def probe(name: str):
+            c = pop3_connect_and_greet(host, port, connect_timeout, read_timeout)
+            if tls_method in ("implicit", "starttls") and client.sock.tls.active:
+                try:
+                    if tls_method == "implicit":
+                        c.close()
+                        c = pop3_connect_and_greet(host, port, connect_timeout, read_timeout)
+                        c.sock.upgrade_tls(host, verify=not insecure_tls, method="implicit")
+                    else:
+                        c.capa()
+                        c.stls()
+                        c.sock.upgrade_tls(host, verify=not insecure_tls, method="starttls")
+                except Exception:
+                    pass
+            start = time.monotonic()
+            try:
+                resp = c.user(name)
+            finally:
+                elapsed = time.monotonic() - start
+                c.quit()
+                c.close()
+            return resp.ok, resp.text, elapsed
+
+        reporter.display(f"Enumerating {len(user_enum_list)} candidate username(s) via USER (one connection per attempt)...")
+        hits = enum_candidates(reporter, target, user_enum_list, probe, rate_limiter)
+    summary["user_enum_hits"] = hits
+
+    valid_creds: List[Tuple[str, str]] = []
+    if creds:
+        def attempt(user: str, password: str):
+            c = pop3_connect_and_greet(host, port, connect_timeout, read_timeout)
+            try:
+                if tls_method == "implicit":
+                    c.close()
+                    c = pop3_connect_and_greet(host, port, connect_timeout, read_timeout)
+                    c.sock.upgrade_tls(host, verify=not insecure_tls, method="implicit")
+                elif tls_method == "starttls" and stls_offered:
+                    c.capa()
+                    sresp = c.stls()
+                    if sresp.ok:
+                        c.sock.upgrade_tls(host, verify=not insecure_tls, method="starttls")
+                u_resp = c.user(user)
+                if not u_resp.ok:
+                    return False, u_resp.text
+                p_resp = c.pass_(password)
+                return p_resp.ok, p_resp.text
+            finally:
+                c.quit()
+                c.close()
+
+        valid_creds = verify_credentials(reporter, target, creds, attempt, allow_bruteforce, rate_limiter, max_consecutive_failures)
+    summary["valid_creds"] = [u for u, _ in valid_creds]
+
+    if valid_creds:
+        user, password = valid_creds[0]
+        auth_client = pop3_connect_and_greet(host, port, connect_timeout, read_timeout)
+        try:
+            if tls_method == "implicit":
+                auth_client.close()
+                auth_client = pop3_connect_and_greet(host, port, connect_timeout, read_timeout)
+                auth_client.sock.upgrade_tls(host, verify=not insecure_tls, method="implicit")
+            elif tls_method == "starttls" and stls_offered:
+                auth_client.capa()
+                sresp = auth_client.stls()
+                if sresp.ok:
+                    auth_client.sock.upgrade_tls(host, verify=not insecure_tls, method="starttls")
+            auth_client.user(user)
+            auth_client.pass_(password)
+            summary["mailbox"] = pop3_post_auth(reporter, target, auth_client, fetch_top)
+        finally:
+            auth_client.quit()
+            auth_client.close()
+
+    client.quit()
+    client.close()
+    return summary
+
+
+def pop3_post_auth(reporter: Reporter, target: str, client, fetch_top: int = 0) -> Dict:
+    info: Dict = {}
+    stat_resp = client.stat()
+    if stat_resp.ok:
+        parts = stat_resp.text.split()
+        count = int(parts[0]) if parts and parts[0].isdigit() else None
+        size = int(parts[1]) if len(parts) > 1 and parts[1].isdigit() else None
+        info["message_count"] = count
+        info["mailbox_size_bytes"] = size
+        reporter.highlight(f"Mailbox: {count} message(s), {size} bytes total")
+        reporter.add_finding(target, "mailbox-stat", "info", {"count": count, "size": size},
+                              description="POP3 STAT after successful authentication")
+    uidl_resp = client.uidl()
+    if uidl_resp.ok:
+        info["uidl_count"] = len(uidl_resp.lines)
+    if fetch_top > 0 and info.get("message_count"):
+        n = min(info["message_count"], 5)
+        headers = []
+        for i in range(1, n + 1):
+            top_resp = client.top(i, 0)
+            if top_resp.ok:
+                headers.append({"message": i, "header": top_resp.lines[:fetch_top]})
+        info["headers"] = headers
+        if headers:
+            reporter.add_finding(target, "mailbox-headers", "info", {"count": len(headers)},
+                                  description=f"Fetched headers for {len(headers)} message(s) with TOP")
+    return info
+
+
+# --------------------------------------------------------------------------- #
+# IMAP
+# --------------------------------------------------------------------------- #
+
+def imap_connect_and_greet(host: str, port: int, connect_timeout: float, read_timeout: float):
+    client = imapmod.ImapClient(host, port, connect_timeout, read_timeout)
+    client.connect()
+    client.read_greeting()
+    return client
+
+
+def imap_scan(
+    host: str, port: int, *,
+    tls_mode: str = "auto",
+    insecure_tls: bool = False,
+    connect_timeout: float = 10.0,
+    read_timeout: float = 15.0,
+    rate_limiter: Optional[RateLimiter] = None,
+    user_enum_list: Optional[List[str]] = None,
+    creds: Optional[List[Tuple[str, str]]] = None,
+    allow_bruteforce: bool = False,
+    max_consecutive_failures: int = 5,
+    fetch_headers_n: int = 0,
+    max_mailboxes: int = 50,
+    reporter: Optional[Reporter] = None,
+) -> Dict:
+    reporter = reporter or Reporter()
+    target = f"{host}:{port}"
+    tls_method = decide_tls("imap", port, tls_mode)
+    summary: Dict = {"target": target, "protocol": "imap"}
+
+    client = imap_connect_and_greet(host, port, connect_timeout, read_timeout)
+    reporter.display(f"Connected to {target}/imap")
+    reporter.highlight(f"Greeting: {client.greeting}")
+    summary["banner"] = client.greeting
+    reporter.add_finding(target, "banner", "info", client.greeting, description="IMAP greeting")
+
+    cap_resp = client.capability()
+    caps = imapmod.parse_capabilities(cap_resp, client.greeting)
+    starttls_offered = any(c.upper() == "STARTTLS" for c in caps)
+
+    def log_caps(caps_list):
+        auth_mechs = imapmod.auth_mechanisms(caps_list)
+        reporter.highlight(f"Capabilities: {', '.join(caps_list)}")
+        reporter.add_finding(target, "capabilities", "info",
+                              {"capabilities": caps_list, "auth_mechanisms": auth_mechs,
+                               "logindisabled": "LOGINDISABLED" in [c.upper() for c in caps_list]},
+                              description="IMAP CAPABILITY response")
+        return auth_mechs
+
+    auth_mechs = log_caps(caps)
+
+    if tls_method == "implicit":
+        client.close()
+        client = imap_connect_and_greet(host, port, connect_timeout, read_timeout)
+        _upgrade_with_injection_check(client.sock, host, "implicit", not insecure_tls, reporter, target)
+        cap_resp = client.capability()
+        caps = imapmod.parse_capabilities(cap_resp, client.greeting)
+        auth_mechs = log_caps(caps)
+    elif tls_method == "starttls":
+        if starttls_offered:
+            resp = client.starttls()
+            if resp.ok:
+                _upgrade_with_injection_check(client.sock, host, "starttls", not insecure_tls, reporter, target)
+                cap_resp = client.capability()  # RFC 3501: capabilities MUST be re-fetched after STARTTLS
+                caps = imapmod.parse_capabilities(cap_resp, "")
+                auth_mechs = log_caps(caps)
+            else:
+                reporter.fail(f"STARTTLS failed: {resp.text}")
+        else:
+            reporter.display("STARTTLS not offered - continuing in plaintext (pass --tls implicit/none to change this)")
+    report_tls(reporter, target, client.sock)
+
+    logindisabled = "LOGINDISABLED" in [c.upper() for c in caps]
+    if not client.sock.tls.active and (auth_mechs or not logindisabled):
+        reporter.add_finding(target, "cleartext-auth-possible", "high",
+                              {"auth_mechanisms": auth_mechs, "logindisabled": logindisabled},
+                              description="No TLS active and LOGIN/AUTH is not disabled; credentials would cross "
+                                           "the network in the clear (or lightly obfuscated for AUTH PLAIN/LOGIN)",
+                              recommendation="Set LOGINDISABLED until STARTTLS, or require implicit TLS (port 993).")
+    summary["capabilities"] = caps
+    summary["auth_mechanisms"] = auth_mechs
+    summary["tls"] = client.sock.tls.active
+    summary["logindisabled"] = logindisabled
+
+    def fresh_authed_client():
+        c = imap_connect_and_greet(host, port, connect_timeout, read_timeout)
+        if tls_method == "implicit":
+            c.close()
+            c = imap_connect_and_greet(host, port, connect_timeout, read_timeout)
+            c.sock.upgrade_tls(host, verify=not insecure_tls, method="implicit")
+        elif tls_method == "starttls" and starttls_offered:
+            c.capability()
+            sresp = c.starttls()
+            if sresp.ok:
+                c.sock.upgrade_tls(host, verify=not insecure_tls, method="starttls")
+                c.capability()
+        return c
+
+    hits: List[str] = []
+    if user_enum_list:
+        if logindisabled and not client.sock.tls.active:
+            reporter.fail("LOGINDISABLED and no TLS available - cannot attempt LOGIN-based username enumeration")
+        else:
+            dummy_password = secrets.token_urlsafe(16)
+
+            def probe(name: str):
+                c = fresh_authed_client()
+                start = time.monotonic()
+                try:
+                    resp = c.login(name, dummy_password)
+                finally:
+                    elapsed = time.monotonic() - start
+                    c.logout()
+                    c.close()
+                return resp.ok, f"{resp.status} {resp.text}", elapsed
+
+            reporter.display(f"Enumerating {len(user_enum_list)} candidate username(s) via LOGIN (one connection per attempt)...")
+            hits = enum_candidates(reporter, target, user_enum_list, probe, rate_limiter)
+    summary["user_enum_hits"] = hits
+
+    valid_creds: List[Tuple[str, str]] = []
+    if creds:
+        if logindisabled and not client.sock.tls.active:
+            reporter.fail("LOGINDISABLED and no TLS available - refusing to attempt LOGIN")
+        else:
+            def attempt(user: str, password: str):
+                c = fresh_authed_client()
+                try:
+                    resp = c.login(user, password)
+                    return resp.ok, f"{resp.status} {resp.text}"
+                finally:
+                    c.logout()
+                    c.close()
+
+            valid_creds = verify_credentials(reporter, target, creds, attempt, allow_bruteforce, rate_limiter, max_consecutive_failures)
+    summary["valid_creds"] = [u for u, _ in valid_creds]
+
+    if valid_creds:
+        user, password = valid_creds[0]
+        auth_client = fresh_authed_client()
+        try:
+            resp = auth_client.login(user, password)
+            if resp.ok:
+                summary["mailboxes"] = imap_post_auth(reporter, target, auth_client, max_mailboxes, fetch_headers_n)
+        finally:
+            auth_client.logout()
+            auth_client.close()
+
+    client.logout()
+    client.close()
+    return summary
+
+
+def imap_post_auth(reporter: Reporter, target: str, client, max_mailboxes: int = 50, fetch_headers_n: int = 0) -> List[Dict]:
+    list_resp = client.list_("", "*")
+    mailboxes = []
+    for line in list_resp.untagged:
+        parsed = imapmod.parse_list_line(line)
+        if parsed and parsed.get("name"):
+            mailboxes.append(parsed["name"])
+    mailboxes = mailboxes[:max_mailboxes]
+    reporter.highlight(f"Found {len(mailboxes)} mailbox(es)")
+    results = []
+    for name in mailboxes:
+        status_resp = client.status(name)
+        stats = {}
+        for line in status_resp.untagged:
+            parsed = imapmod.parse_status_line(line)
+            if parsed and parsed["name"] == name:
+                stats = parsed["stats"]
+        reporter.display(f"  {name}: {stats}")
+        results.append({"name": name, "stats": stats})
+    if results:
+        reporter.add_finding(target, "mailbox-list", "info", {"mailboxes": results},
+                              description=f"Enumerated {len(results)} mailbox(es) and their STATUS after authentication")
+    if fetch_headers_n > 0 and mailboxes:
+        sel = client.select("INBOX" if "INBOX" in mailboxes else mailboxes[0])
+        if sel.ok:
+            n = min(fetch_headers_n, 5)
+            fetch_resp = client.fetch_headers(f"1:{n}")
+            if fetch_resp.ok and fetch_resp.literals:
+                reporter.add_finding(target, "mailbox-headers", "info", {"count": len(fetch_resp.literals)},
+                                      description=f"Fetched header blocks for {len(fetch_resp.literals)} message(s)")
+    return results

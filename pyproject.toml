@@ -1,0 +1,31 @@
+[build-system]
+requires = ["hatchling", "hatch-vcs"]
+build-backend = "hatchling.build"
+
+[project]
+name = "pop3imap-enum"
+dynamic = ["version"]
+description = "Standalone POP3/IMAP(S) enumeration CLI: banner/CAPA(BILITY), STARTTLS/implicit TLS + cert inspection, SASL/AUTH mechanisms, username-enum oracle check, lockout-aware credential verify, bounded post-auth mailbox enumeration"
+readme = "README.md"
+requires-python = ">=3.9"
+license = { text = "MIT" }
+dependencies = [
+    "PyYAML>=6.0,<7",
+    "cryptography>=42.0.0,<46",
+]
+
+[project.optional-dependencies]
+dev = ["pytest>=7"]
+
+[project.scripts]
+pop3imap-enum = "pop3imap_enum.cli:main"
+
+[tool.hatch.build.targets.wheel]
+packages = ["src/pop3imap_enum"]
+
+[tool.hatch.version]
+source = "vcs"
+raw-options = { fallback_version = "0.0.0+unknown" }
+
+[tool.pytest.ini_options]
+testpaths = ["tests"]
