@@ -76,6 +76,11 @@ class Finding:
         return d
 
 
+# ANSI colours as constants: a backslash inside an f-string expression is a
+# SyntaxError before Python 3.12, and this package supports 3.9+.
+_CYAN, _GREEN, _RED, _YELLOW, _BOLD = "\033[96m", "\033[92m", "\033[91m", "\033[93m", "\033[1m"
+
+
 class Reporter:
     """Collects findings and prints human-readable narration, in one place so
     scanner.py never talks to stdout/stderr directly. `json_mode`/`report_mode`
@@ -101,19 +106,19 @@ class Reporter:
 
     def display(self, msg: str) -> None:
         if not self._suppressed():
-            self._print(f"{self._c('[*]', '\033[96m')} {clean(msg)}")
+            self._print(f"{self._c('[*]', _CYAN)} {clean(msg)}")
 
     def success(self, msg: str) -> None:
         if not self._suppressed():
-            self._print(f"{self._c('[+]', '\033[92m')} {clean(msg)}")
+            self._print(f"{self._c('[+]', _GREEN)} {clean(msg)}")
 
     def fail(self, msg: str) -> None:
         if not self._suppressed():
-            self._print(f"{self._c('[-]', '\033[91m')} {clean(msg)}")
+            self._print(f"{self._c('[-]', _RED)} {clean(msg)}")
 
     def highlight(self, msg: str) -> None:
         if not self._suppressed():
-            self._print(f"{self._c('[!]', '\033[93m')} {self._c(clean(msg), '\033[1m')}")
+            self._print(f"{self._c('[!]', _YELLOW)} {self._c(clean(msg), _BOLD)}")
 
     def warn_stderr(self, msg: str) -> None:
         self._err(f"[!] {clean(msg)}")

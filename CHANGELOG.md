@@ -7,6 +7,33 @@ git tags (see the README).
 ## [Unreleased]
 
 ### Added
+- `auth-before-starttls` finding (medium): STARTTLS works, but authentication was already
+  offered on the plaintext channel (Dovecot `disable_plaintext_auth = no`, Postfix without
+  `smtpd_tls_auth_only`).
+- Test suites: a detection corpus table (labelled positive and negative servers with
+  severity asserted), golden transcripts captured from real Dovecot 2.3 and Postfix 3.8,
+  an `adversarial` suite (hostile certs, oversized and non-regular input files), and an
+  `integration` suite that runs against real daemons.
+- `benchmark/`: real Dovecot and Postfix profiles with planted weaknesses plus scripted
+  hostile servers, scored against nmap NSE. `make benchmark` reproduces it, and the method
+  is in `benchmark/METHODOLOGY.md`.
+- CI: a Python 3.9–3.13 matrix with a coverage gate, an integration job against real
+  daemons, and a manually triggered benchmark workflow.
+
+### Fixed
+- The package failed to import on Python 3.9–3.11 because of backslashes inside f-string
+  expressions in `common.py`. That's a SyntaxError before Python 3.12.
+- ManageSieve after STARTTLS: the RFC 5804 unsolicited capability response was left
+  queued, and an extra `CAPABILITY` was sent. The next `AUTHENTICATE` then read the stray
+  `OK`, so a **wrong password was reported as valid** against Dovecot/Pigeonhole.
+- POP3 `USER`/`PASS` without SASL wasn't flagged as `cleartext-auth-possible`.
+- A deadline-bounded read left its shortened socket timeout in place for later reads.
+- A certificate with a duplicate or malformed SAN extension crashed the scan.
+- `--creds-file`, `--password-file`, the user list and the credential list could be a FIFO,
+  `/dev/zero` or a multi-GB file. That hung the run or exhausted memory. They now have to
+  be regular files, with size, line-count and line-length limits.
+
+### Added (initial release)
 - Initial release: POP3 (110/995), IMAP (143/993), SMTP (25/465/587), and ManageSieve
   (4190) enumeration.
   - Banner/`CAPA`/`CAPABILITY`/`EHLO` grab, including POP3 APOP challenge detection and

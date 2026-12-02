@@ -15,7 +15,8 @@ dependencies = [
 ]
 
 [project.optional-dependencies]
-dev = ["pytest>=7"]
+dev = ["pytest>=7", "pytest-cov>=4"]
+test = ["pytest>=7", "pytest-cov>=4"]
 
 [project.scripts]
 mail-enum = "mail_enum.cli:main"
@@ -29,3 +30,15 @@ raw-options = { fallback_version = "0.0.0+unknown" }
 
 [tool.pytest.ini_options]
 testpaths = ["tests"]
+markers = [
+    "integration: end-to-end against real Dovecot/Postfix (needs MAIL_ENUM_PROFILES)",
+    "adversarial: hostile-input / crash-safety suite",
+]
+
+[tool.coverage.run]
+source = ["mail_enum"]
+branch = true
+
+[tool.coverage.report]
+show_missing = true
+skip_covered = true

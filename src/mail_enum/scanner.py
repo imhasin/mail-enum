@@ -18,6 +18,20 @@ from .common import Reporter, RateLimiter
 from .tlsinfo import parse_cert
 from .wire import ConnectionClosed, ProtocolError
 
+SIEVE_POST_TLS_CAPS_WAIT = 3.0  # seconds to wait for the RFC 5804 unsolicited post-TLS capabilities
+
+
+def sieve_post_tls_capabilities(client):
+    """RFC 5804 2.2: after TLS the server re-sends its capabilities unprompted.
+    Sending CAPABILITY on top of that leaves a stray "OK" queued, which the next
+    command (AUTHENTICATE) then reads as its own reply - a wrong password gets
+    reported as valid (seen against Dovecot/Pigeonhole). Read the unsolicited
+    response; only ask explicitly if a pre-RFC server stays quiet."""
+    try:
+        return client.read_greeting(deadline=time.monotonic() + SIEVE_POST_TLS_CAPS_WAIT)
+    except TimeoutError:
+        return client.capability()
+
 LOCKOUT_PHRASES = (
     "too many", "temporarily disabled", "try again later", "account locked",
     "account is locked", "blocked", "rate limit", "throttle", "suspended",
@@ -100,6 +114,22 @@ def report_tls(reporter: Reporter, target: str, sock, cert_days_warn: int = 30) 
                                            "either by the server or by something on the path to it.",
                               recommendation="Investigate the network path and server STARTTLS implementation for "
                                              "buffering/ordering bugs around the plaintext-to-TLS transition.")
+
+
+def report_auth_before_starttls(reporter: Reporter, target: str, sock, pre_tls_auth: bool, evidence: dict) -> None:
+    """STARTTLS was negotiated, but the server had already offered authentication
+    on the plaintext channel. Any client that doesn't upgrade (or is downgraded
+    by a STRIPTLS-style MITM) sends credentials in the clear."""
+    tls = getattr(sock, "tls", None)
+    if not pre_tls_auth or tls is None or not tls.active or tls.method != "starttls":
+        return
+    reporter.highlight("  authentication was offered BEFORE STARTTLS - plaintext login is not refused")
+    reporter.add_finding(target, "auth-before-starttls", "medium", evidence,
+                          description="The server offers authentication on the plaintext channel before STARTTLS. "
+                                      "It supports TLS, but doesn't require it before credentials are sent, so a client "
+                                      "that skips the upgrade (or an on-path attacker stripping STARTTLS) exposes them.",
+                          recommendation="Refuse plaintext authentication until TLS is active (Dovecot: "
+                                         "disable_plaintext_auth = yes; Postfix: smtpd_tls_auth_only = yes).")
 
 
 def probe_tls_verification(predance: Callable[[], object], host: str, method: str) -> Tuple[bool, Optional[str]]:
@@ -217,7 +247,7 @@ def verify_credentials(
             rate_limiter.wait()
         ok, text = attempt(user, password)
         if ok:
-            reporter.success(f"Valid credentials: {user!r} / {'*' * min(len(password), 12)}")
+            reporter.success(f"Valid credentials: {user!r} / (password not echoed)")
             valid.append((user, password))
             reporter.add_finding(target, "credential-verified", "high", {"username": user},
                                   description=f"Supplied credentials for '{user}' authenticated successfully",
@@ -313,6 +343,8 @@ def pop3_scan(
 
     caps, sasl = pop3_capabilities(reporter, target, client)
     stls_offered = "STLS" in caps
+    pre_tls_auth = bool(sasl) or "USER" in [c.upper() for c in caps]
+    pre_tls_evidence = {"capabilities": caps, "sasl": sasl}
 
     if tls_method == "starttls":
         if stls_offered:
@@ -332,9 +364,12 @@ def pop3_scan(
         else:
             reporter.display("STLS not offered - continuing in plaintext (pass --tls implicit/none to change this)")
     report_tls(reporter, target, client.sock)
+    report_auth_before_starttls(reporter, target, client.sock, pre_tls_auth, pre_tls_evidence)
 
-    if not client.sock.tls.active and sasl:
-        reporter.add_finding(target, "cleartext-auth-possible", "high", {"sasl": sasl},
+    # USER/PASS is cleartext auth too, even when no SASL mechanism is listed
+    user_pass = "USER" in [c.upper() for c in caps]
+    if not client.sock.tls.active and (sasl or user_pass):
+        reporter.add_finding(target, "cleartext-auth-possible", "high", {"sasl": sasl, "user_pass": user_pass},
                               description="SASL mechanisms are offered with no TLS active; credentials sent via "
                                            "AUTH PLAIN/LOGIN (or USER/PASS) would cross the network in the clear",
                               recommendation="Require STARTTLS (or implicit TLS) before allowing authentication.")
@@ -516,6 +551,8 @@ def imap_scan(
         return auth_mechs
 
     auth_mechs = log_caps(caps)
+    pre_tls_auth = bool(auth_mechs) or "LOGINDISABLED" not in [c.upper() for c in caps]
+    pre_tls_evidence = {"capabilities": caps, "auth_mechanisms": auth_mechs}
 
     if tls_method == "starttls":
         if starttls_offered:
@@ -538,6 +575,7 @@ def imap_scan(
         else:
             reporter.display("STARTTLS not offered - continuing in plaintext (pass --tls implicit/none to change this)")
     report_tls(reporter, target, client.sock)
+    report_auth_before_starttls(reporter, target, client.sock, pre_tls_auth, pre_tls_evidence)
 
     logindisabled = "LOGINDISABLED" in [c.upper() for c in caps]
     if not client.sock.tls.active and (auth_mechs or not logindisabled):
@@ -746,6 +784,8 @@ def smtp_scan(
                               description="SMTP EHLO response")
 
     log_caps(exts, auth_mechs)
+    pre_tls_auth = bool(auth_mechs)
+    pre_tls_evidence = {"extensions": exts, "auth_mechanisms": auth_mechs}
 
     if tls_method == "starttls":
         if starttls_offered:
@@ -768,6 +808,7 @@ def smtp_scan(
         else:
             reporter.display("STARTTLS not offered - continuing in plaintext (pass --tls implicit/none to change this)")
     report_tls(reporter, target, client.sock)
+    report_auth_before_starttls(reporter, target, client.sock, pre_tls_auth, pre_tls_evidence)
 
     if not client.sock.tls.active and auth_mechs:
         reporter.add_finding(target, "cleartext-auth-possible", "high", {"auth_mechanisms": auth_mechs},
@@ -943,6 +984,8 @@ def sieve_scan(
     reporter.add_finding(target, "capabilities", "info", {"capabilities": caps, "sasl": sasl},
                           description="ManageSieve greeting capabilities")
     summary["banner"] = greeting.lines
+    pre_tls_auth = bool(sasl)
+    pre_tls_evidence = {"capabilities": caps, "sasl": sasl}
 
     if tls_method == "starttls":
         if starttls_offered:
@@ -956,7 +999,7 @@ def sieve_scan(
             resp = client.starttls()
             if resp.ok:
                 upgrade_main(client.sock, host, "starttls", verified, verify_error)
-                cap_resp = client.capability()
+                cap_resp = sieve_post_tls_capabilities(client)  # see docstring: avoids an AUTH desync
                 caps, sasl = sievemod.parse_capabilities(cap_resp.lines)
                 reporter.highlight(f"Capabilities (post-STARTTLS): {', '.join(caps)}")
                 reporter.add_finding(target, "capabilities", "info", {"capabilities": caps, "sasl": sasl},
@@ -966,6 +1009,7 @@ def sieve_scan(
         else:
             reporter.display("STARTTLS not offered - continuing in plaintext (pass --tls implicit/none to change this)")
     report_tls(reporter, target, client.sock)
+    report_auth_before_starttls(reporter, target, client.sock, pre_tls_auth, pre_tls_evidence)
 
     if not client.sock.tls.active and sasl:
         reporter.add_finding(target, "cleartext-auth-possible", "high", {"sasl": sasl},
@@ -1000,7 +1044,7 @@ def sieve_scan(
                     sresp = c.starttls()
                     if sresp.ok:
                         upgrade_main(c.sock, host, "starttls", verified, verify_error)
-                        c.capability()
+                        sieve_post_tls_capabilities(c)
             return c
 
         def attempt(user: str, password: str):
@@ -1028,7 +1072,7 @@ def sieve_scan(
                     sresp = c.starttls()
                     if sresp.ok:
                         upgrade_main(c.sock, host, "starttls", verified, verify_error)
-                        c.capability()
+                        sieve_post_tls_capabilities(c)
             auth_resp = c.authenticate_plain(user, password)
             if auth_resp.ok:
                 list_resp = c.listscripts()

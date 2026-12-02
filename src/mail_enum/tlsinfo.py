@@ -63,6 +63,10 @@ def parse_cert(der_bytes: bytes, now=None) -> Optional[CertInfo]:
         ip_addrs = [str(ip) for ip in san.get_values_for_type(x509.IPAddress)]
     except x509.ExtensionNotFound:
         pass
+    except (x509.DuplicateExtension, ValueError, TypeError):
+        # a hostile/broken cert (duplicate or malformed SAN) must not kill the
+        # scan - report the rest of the cert without SANs
+        dns_names, ip_addrs = [], []
 
     return CertInfo(
         subject=_name_str(cert.subject),

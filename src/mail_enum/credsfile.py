@@ -30,6 +30,9 @@ class FileCreds:
     password: Optional[str] = None
 
 
+MAX_CREDS_FILE_BYTES = 64 * 1024
+
+
 def load_creds_file(path: str, warn: Callable[[str], None] = lambda m: None) -> FileCreds:
     try:
         st = os.stat(path)
@@ -37,12 +40,17 @@ def load_creds_file(path: str, warn: Callable[[str], None] = lambda m: None) -> 
         raise CredsFileError(f"cannot read {path}: {e}") from e
     if stat.S_ISDIR(st.st_mode):
         raise CredsFileError(f"{path} is a directory, not a file")
+    if not stat.S_ISREG(st.st_mode):
+        # a FIFO would block forever, /dev/zero would never end
+        raise CredsFileError(f"{path} is not a regular file")
+    if st.st_size > MAX_CREDS_FILE_BYTES:
+        raise CredsFileError(f"{path} is {st.st_size} bytes; a creds file should be tiny (limit {MAX_CREDS_FILE_BYTES})")
     mode = stat.S_IMODE(st.st_mode)
     if mode & 0o077:
         warn(f"{path} is group/world readable (mode {oct(mode)}); it may hold a plaintext password - chmod 600 it")
     try:
-        with open(path, "r", encoding="utf-8") as fh:
-            raw = fh.read()
+        with open(path, "r", encoding="utf-8", errors="replace") as fh:
+            raw = fh.read(MAX_CREDS_FILE_BYTES + 1)
     except OSError as e:
         raise CredsFileError(f"cannot read {path}: {e}") from e
     try:

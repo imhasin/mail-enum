@@ -146,6 +146,66 @@ Findings use the same `schema_version "1.0"` document (`{tool, tool_version, tar
 generated_at, findings: [{target, finding_type, severity, evidence, timestamp, description,
 recommendation, metadata}]}`) as `snmp-pentest-tool` and `sharesift`.
 
+## Testing
+
+```bash
+pip install -e '.[test]'
+make test               # unit, detection-corpus, golden and adversarial suites (no network)
+make coverage           # same, with the branch-coverage gate (80%)
+make test-adversarial   # only the hostile-input suite
+make golden             # regenerate golden transcripts after an intended output change
+make services-deps services-up test-integration services-down   # real Dovecot + Postfix (sudo)
+```
+
+| Suite | What it covers |
+|---|---|
+| `test_detection_corpus.py` | A labelled table of 18 positive and negative servers: each finding must or must not appear, at the asserted severity |
+| `test_golden_transcripts.py` | Real Dovecot 2.3 and Postfix 3.8 session transcripts replayed and compared with the expected findings JSON |
+| `test_adversarial_inputs.py`, `test_hostile.py` | Hostile servers (endless lines, huge literals, STARTTLS injection, broken certs) and hostile local input (FIFOs, `/dev/zero`, oversized lists) |
+| `test_integration_daemons.py` | Runs against live daemons in 14 configured profiles. It's skipped unless `MAIL_ENUM_PROFILES` is set, and CI runs it on every push |
+
+CI runs on Python 3.9 to 3.13 and enforces the coverage gate. A separate job installs
+Dovecot and Postfix and runs the integration suite.
+
+## Benchmark
+
+There are 41 targets: 36 real Dovecot/Postfix listeners, each configured with known
+weaknesses, plus 5 scripted hostile servers. Each target is scored on seven facts
+against ground truth that comes from the configs, not from either tool. The full method
+is in [`benchmark/METHODOLOGY.md`](benchmark/METHODOLOGY.md). Reproduce it with
+`make benchmark`.
+
+| Tool | Precision | Recall | F1 | FPR | Runtime (41 targets) | Median s/target |
+|---|---|---|---|---|---|---|
+| **mail-enum** | 1.000 | 1.000 | 1.000 | 0.000 | 234 s | 0.33 |
+| nmap 7.94 NSE | 0.850 | 0.486 | 0.618 | 0.032 | 1033 s | 16.39 |
+
+| Check (recall / FPR) | mail-enum | nmap |
+|---|---|---|
+| TLS available | 1.00 / 0.00 | 0.53 / 0.00 |
+| Untrusted cert (self-signed, expired, wrong name) | 1.00 / 0.00 | 0.35 / 0.00 |
+| Expired cert | 1.00 / 0.00 | 0.50 / 0.00 |
+| Cleartext auth possible | 1.00 / 0.00 | 0.71 / 0.00 |
+| User enumeration | 1.00 / 0.00 | 0.50 / 0.18 |
+| Open relay | 1.00 / 0.00 | 1.00 / 0.00 |
+| STARTTLS injection | 1.00 / 0.00 | 0.00 / 0.00 (no NSE script) |
+
+Most of nmap's misses are coverage gaps: it has no ManageSieve scripts, no STARTTLS
+injection check, and no POP3/IMAP user enumeration. They aren't parsing errors. Its
+output was read generously, so these numbers are an upper bound for nmap. The benchmark
+also turned up four mail-enum bugs, all fixed in this release:
+
+- After STARTTLS, a wrong ManageSieve password was reported as valid.
+- POP3 `USER`/`PASS` wasn't flagged as cleartext auth.
+- A socket timeout leaked into later reads.
+- The package didn't import on Python 3.9 to 3.11.
+
+**Scope.** The benchmark runs over loopback against a single version of Dovecot and of
+Postfix. It shows that the detection logic is right on configurations that are known to
+be correct. It doesn't cover Exchange, Exim, Courier or Zimbra, or real network
+conditions. The 100% result applies to this corpus only. It is not a claim about every
+mail server.
+
 ## Roadmap
 
 - NTLM/SASL mechanism *exercise* (actually completing an `AUTH CRAM-MD5`/`NTLM` exchange,

@@ -47,3 +47,23 @@ def test_credentials_withheld_when_cert_unverified(start_server):
                           creds=[("alice", "Summer2024!")], reporter=reporter)
     assert summary["valid_creds"] == []
     assert any(f.finding_type == "credentials-withheld-unverified-tls" for f in reporter.findings)
+
+
+def test_wrong_password_after_starttls_is_not_reported_valid(start_server):
+    """Regression: RFC 5804 servers re-send capabilities after STARTTLS. The scanner
+    used to also send CAPABILITY, leaving a stray OK that AUTHENTICATE then read as
+    its own reply - so a wrong password was reported as valid (seen against Dovecot)."""
+    server = start_server(sieve_basic_handler(starttls=True))
+    reporter = Reporter()
+    summary = sieve_scan("127.0.0.1", server.port, tls_mode="starttls", insecure_tls=True,
+                         creds=[("alice", "definitely-wrong")], reporter=reporter)
+    assert not [f for f in reporter.findings if f.finding_type == "credential-verified"]
+    assert summary["valid_creds"] == []
+
+
+def test_pre_rfc5804_server_that_stays_silent_after_tls_still_works(start_server):
+    server = start_server(sieve_basic_handler(starttls=True, rfc5804_post_tls_caps=False))
+    reporter = Reporter()
+    sieve_scan("127.0.0.1", server.port, tls_mode="starttls", insecure_tls=True,
+               creds=[("alice", "Summer2024!")], reporter=reporter)
+    assert [f for f in reporter.findings if f.finding_type == "credential-verified"]
