@@ -6,6 +6,17 @@ git tags (see the README).
 
 ## [Unreleased]
 
+### Changed
+- **Deepest passive coverage by default; flags only narrow it.** After a successful IMAP
+  login, `STATUS` now runs against *all* mailboxes by default instead of the first 50;
+  `--max-mailboxes N` dials that coverage back. This is strictly post-auth (an authenticated
+  session the operator controls, single connection), so it adds no load against an
+  unauthenticated target. An internal hard ceiling (5000) bounds work against a hostile or
+  pathologically large server. Everything that *would* raise target load or risk — username
+  enumeration (`--user-enum`), multi-credential testing (`--user-pass-list`/`--allow-bruteforce`),
+  the SMTP open-relay probe (`--open-relay-test`) and mailbox header fetching (`--fetch-headers`) —
+  stays opt-in by design.
+
 ### Added
 - `auth-before-starttls` finding (medium): STARTTLS works, but authentication was already
   offered on the plaintext channel (Dovecot `disable_plaintext_auth = no`, Postfix without
@@ -65,7 +76,7 @@ git tags (see the README).
     responses (including SMTP `421`) or `--max-consecutive-failures` failures in a row.
     SMTP tries `AUTH PLAIN`/`AUTH LOGIN`; ManageSieve uses `AUTHENTICATE "PLAIN"`.
   - Bounded, read-only post-auth enumeration: POP3 `STAT`/`UIDL`/`TOP`; IMAP
-    `LIST`/`STATUS` (capped by `--max-mailboxes`) and a bounded `FETCH BODY.PEEK[HEADER]`;
+    `LIST`/`STATUS` (all mailboxes by default; narrow with `--max-mailboxes`) and a bounded `FETCH BODY.PEEK[HEADER]`;
     ManageSieve `LISTSCRIPTS`.
   - `--json`/`--report`: the same shared cross-tool finding schema (`schema_version
     "1.0"`) as `snmp-pentest-tool` and `sharesift`.

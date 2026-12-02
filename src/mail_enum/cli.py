@@ -176,8 +176,10 @@ def build_parser() -> argparse.ArgumentParser:
     action_group.add_argument("--fetch-headers", type=_int_range(0, 10000), default=0, metavar="N",
                                help="[moderate] POP3/IMAP only: after a successful login, fetch up to N header "
                                     "lines/messages from the first few messages (0 = don't)")
-    action_group.add_argument("--max-mailboxes", type=_int_range(1, 10000), default=50,
-                               help="IMAP only: cap on how many mailboxes to run STATUS against")
+    action_group.add_argument("--max-mailboxes", type=_int_range(1, 10000), default=None,
+                               help="IMAP only: cap how many mailboxes to run STATUS against after a "
+                                    "successful login. Default: all of them (post-auth, single connection, "
+                                    "bounded by an internal safety ceiling). Pass a number to dial coverage back.")
 
     return parser
 
