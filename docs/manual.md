@@ -52,6 +52,8 @@ mail-enum mail.example.com --port 993 --protocol imap --report
 | `--open-relay-test` | `[quiet]` SMTP only: test whether the server relays third-party mail unauthenticated - stops right after `MAIL FROM`/`RCPT TO`/`RSET`, **never sends `DATA`**, so no message is ever actually delivered |
 | `--relay-test-to ADDRESS` | SMTP `--open-relay-test` only: the unrelated external recipient address to probe with |
 | `--fetch-headers N` | POP3/IMAP only, after a successful login: fetch headers from up to N messages (bounded) |
+| `--scan-bodies N` | `[moderate]` POP3/IMAP only, after a successful login: read the newest N messages (per mailbox on IMAP, max 200 per run) read-only (`EXAMINE` + `BODY.PEEK[]`, POP3 `TOP`; nothing is marked read) and flag credentials, keys and hashes with the scansecret-core engine. Needs the `secrets` extra: `pipx inject mail-enum 'scansecret-core @ git+https://github.com/imhasin/scansecret-core.git@4f824c3f0f0f3baa3585d96daa4786d4bfa4245d'` |
+| `--reveal` | With `--scan-bodies`: print found values unmasked |
 | `--max-mailboxes N` | IMAP only: cap how many mailboxes to run `STATUS` against after login. Default: **all** of them (post-auth, single connection, bounded by an internal safety ceiling). Pass `N` to narrow. |
 | `--rate-limit N` | Max requests/second for `--user-enum` and multi-credential testing |
 | `--json` / `--report` | Shared-schema JSON document / Markdown findings write-up |
