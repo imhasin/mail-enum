@@ -1,0 +1,46 @@
+site_name: mail-enum
+site_description: Mail-service enumeration for POP3, IMAP, SMTP and ManageSieve - banner, TLS, auth, user enumeration, open relay and bounded post-auth checks.
+site_url: https://imhasin.github.io/mail-enum/
+repo_url: https://github.com/imhasin/mail-enum
+repo_name: imhasin/mail-enum
+theme:
+  name: material
+  icon:
+    repo: fontawesome/brands/github
+  palette:
+    - media: "(prefers-color-scheme: dark)"
+      scheme: slate
+      primary: black
+      accent: red
+      toggle:
+        icon: material/brightness-4
+        name: Switch to light mode
+    - media: "(prefers-color-scheme: light)"
+      scheme: default
+      primary: black
+      accent: red
+      toggle:
+        icon: material/brightness-7
+        name: Switch to dark mode
+  features:
+    - navigation.top
+    - search.suggest
+    - content.code.copy
+markdown_extensions:
+  - admonition
+  - attr_list
+  - tables
+  - toc:
+      permalink: true
+  - pymdownx.highlight
+  - pymdownx.superfences
+plugins:
+  - search
+nav:
+  - Home: index.md
+  - Manual: manual.md
+  - How it works: how-it-works.md
+  - Benchmark: benchmark.md
+  - Scope and limits: scope.md
+  - Development: development.md
+  - Changelog: https://github.com/imhasin/mail-enum/blob/main/CHANGELOG.md
