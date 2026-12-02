@@ -505,7 +505,7 @@ def imap_scan(
     allow_bruteforce: bool = False,
     max_consecutive_failures: int = 5,
     fetch_headers_n: int = 0,
-    max_mailboxes: int = 50,
+    max_mailboxes: Optional[int] = None,
     reporter: Optional[Reporter] = None,
 ) -> Dict:
     reporter = reporter or Reporter()
@@ -671,14 +671,27 @@ def imap_scan(
     return summary
 
 
-def imap_post_auth(reporter: Reporter, target: str, client, max_mailboxes: int = 50, fetch_headers_n: int = 0) -> List[Dict]:
+IMAP_MAILBOX_HARD_CEILING = 5000  # crash/DoS guard: even with no --max-mailboxes cap,
+# never issue more than this many STATUS commands against a single (possibly hostile
+# or pathologically large) server in one authenticated session.
+
+
+def imap_post_auth(reporter: Reporter, target: str, client, max_mailboxes: Optional[int] = None, fetch_headers_n: int = 0) -> List[Dict]:
     list_resp = client.list_("", "*")
     mailboxes = []
     for line in list_resp.untagged:
         parsed = imapmod.parse_list_line(line)
         if parsed and parsed.get("name"):
             mailboxes.append(parsed["name"])
-    mailboxes = mailboxes[:max_mailboxes]
+    total_found = len(mailboxes)
+    cap = max_mailboxes if max_mailboxes is not None else IMAP_MAILBOX_HARD_CEILING
+    cap = min(cap, IMAP_MAILBOX_HARD_CEILING)
+    mailboxes = mailboxes[:cap]
+    if total_found > len(mailboxes):
+        reporter.warn_stderr(
+            f"Enumerating {len(mailboxes)} of {total_found} mailbox(es)"
+            + (f" (--max-mailboxes {max_mailboxes})" if max_mailboxes is not None
+               else f" (hard ceiling {IMAP_MAILBOX_HARD_CEILING})"))
     reporter.highlight(f"Found {len(mailboxes)} mailbox(es)")
     results = []
     for name in mailboxes:

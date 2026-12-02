@@ -81,7 +81,7 @@ mail-enum mail.example.com --port 993 --protocol imap --report
 | `--open-relay-test` | `[quiet]` SMTP only: test whether the server relays third-party mail unauthenticated - stops right after `MAIL FROM`/`RCPT TO`/`RSET`, **never sends `DATA`**, so no message is ever actually delivered |
 | `--relay-test-to ADDRESS` | SMTP `--open-relay-test` only: the unrelated external recipient address to probe with |
 | `--fetch-headers N` | POP3/IMAP only, after a successful login: fetch headers from up to N messages (bounded) |
-| `--max-mailboxes N` | IMAP only: cap on how many mailboxes to run `STATUS` against |
+| `--max-mailboxes N` | IMAP only: cap how many mailboxes to run `STATUS` against after login. Default: **all** of them (post-auth, single connection, bounded by an internal safety ceiling). Pass `N` to narrow. |
 | `--rate-limit N` | Max requests/second for `--user-enum` and multi-credential testing |
 | `--json` / `--report` | Shared-schema JSON document / Markdown findings write-up |
 
@@ -137,7 +137,7 @@ makes against a live target, and whether you should pair it with `--rate-limit`.
    row. SMTP tries `AUTH PLAIN` when offered, else `AUTH LOGIN`; ManageSieve uses
    `AUTHENTICATE "PLAIN"`.
 8. **Post-auth enumeration.** POP3 `STAT`/`UIDL` (+ bounded `TOP` header fetch); IMAP `LIST`
-   + `STATUS` per mailbox (bounded by `--max-mailboxes`) + a bounded `FETCH BODY.PEEK[HEADER]`
+   + `STATUS` per mailbox (all of them by default; narrow with `--max-mailboxes`) + a bounded `FETCH BODY.PEEK[HEADER]`
    on the first few messages of the first mailbox; ManageSieve `LISTSCRIPTS` (script names
    only). Nothing here deletes, flags, or marks anything read/modified - every post-auth
    command used is read-only by design.
