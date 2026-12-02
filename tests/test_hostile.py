@@ -10,6 +10,8 @@ from mail_enum.imap import ImapClient
 
 from fake_servers import pop3_hostile_noeol_handler, pop3_hostile_slowloris_handler, _sendall, _recv_command
 
+pytestmark = pytest.mark.adversarial
+
 
 def test_no_eol_flood_is_bounded_not_unbounded_memory(start_server):
     """The banner is well-formed; the flood (no CRLF, ever) starts on the next

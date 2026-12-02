@@ -1,0 +1,14 @@
+{
+ "capabilities": [
+  "IMPLEMENTATION",
+  "SIEVE",
+  "NOTIFY",
+  "SASL",
+  "STARTTLS",
+  "VERSION"
+ ],
+ "sasl": [
+  "PLAIN",
+  "LOGIN"
+ ]
+}

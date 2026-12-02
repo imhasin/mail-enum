@@ -1,0 +1,17 @@
+{
+ "auth_mechanisms": [
+  "PLAIN",
+  "LOGIN"
+ ],
+ "extensions": [
+  "PIPELINING",
+  "SIZE",
+  "ETRN",
+  "AUTH",
+  "ENHANCEDSTATUSCODES",
+  "8BITMIME",
+  "DSN",
+  "SMTPUTF8",
+  "CHUNKING"
+ ]
+}

@@ -1,0 +1,13 @@
++OK Dovecot (Ubuntu) ready.
++OK
+CAPA
+TOP
+UIDL
+RESP-CODES
+PIPELINING
+AUTH-RESP-CODE
+STLS
+USER
+SASL PLAIN LOGIN
+.
++OK Logging out

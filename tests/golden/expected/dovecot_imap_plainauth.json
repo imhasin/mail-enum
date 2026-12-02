@@ -1,0 +1,19 @@
+{
+ "auth_mechanisms": [
+  "PLAIN",
+  "LOGIN"
+ ],
+ "capabilities": [
+  "IMAP4rev1",
+  "SASL-IR",
+  "LOGIN-REFERRALS",
+  "ID",
+  "ENABLE",
+  "IDLE",
+  "LITERAL+",
+  "STARTTLS",
+  "AUTH=PLAIN",
+  "AUTH=LOGIN"
+ ],
+ "logindisabled": false
+}

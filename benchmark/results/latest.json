@@ -1,0 +1,1938 @@
+{
+ "host": {
+  "cpus": 4,
+  "platform": "Linux-6.18.44-fc-v1098-x86_64-with-glibc2.39",
+  "python": "3.13.18"
+ },
+ "targets_real": 36,
+ "tools": {
+  "mail-enum": {
+   "errors": 0,
+   "median_seconds_per_target": 0.33,
+   "overall": {
+    "f1": 1.0,
+    "fn": 0,
+    "fp": 0,
+    "fpr": 0.0,
+    "precision": 1.0,
+    "recall": 1.0,
+    "tn": 187,
+    "tp": 70
+   },
+   "per_fact": {
+    "cert_expired": {
+     "f1": 1.0,
+     "fn": 0,
+     "fp": 0,
+     "fpr": 0.0,
+     "precision": 1.0,
+     "recall": 1.0,
+     "tn": 30,
+     "tp": 6
+    },
+    "cert_untrusted": {
+     "f1": 1.0,
+     "fn": 0,
+     "fp": 0,
+     "fpr": 0.0,
+     "precision": 1.0,
+     "recall": 1.0,
+     "tn": 19,
+     "tp": 17
+    },
+    "cleartext_auth": {
+     "f1": 1.0,
+     "fn": 0,
+     "fp": 0,
+     "fpr": 0.0,
+     "precision": 1.0,
+     "recall": 1.0,
+     "tn": 29,
+     "tp": 7
+    },
+    "open_relay": {
+     "f1": 1.0,
+     "fn": 0,
+     "fp": 0,
+     "fpr": 0.0,
+     "precision": 1.0,
+     "recall": 1.0,
+     "tn": 35,
+     "tp": 1
+    },
+    "starttls_injection": {
+     "f1": 1.0,
+     "fn": 0,
+     "fp": 0,
+     "fpr": 0.0,
+     "precision": 1.0,
+     "recall": 1.0,
+     "tn": 36,
+     "tp": 3
+    },
+    "tls": {
+     "f1": 1.0,
+     "fn": 0,
+     "fp": 0,
+     "fpr": 0.0,
+     "precision": 1.0,
+     "recall": 1.0,
+     "tn": 4,
+     "tp": 32
+    },
+    "user_enum": {
+     "f1": 1.0,
+     "fn": 0,
+     "fp": 0,
+     "fpr": 0.0,
+     "precision": 1.0,
+     "recall": 1.0,
+     "tn": 34,
+     "tp": 4
+    }
+   },
+   "per_target": [
+    {
+     "pred": {
+      "cert_expired": false,
+      "cert_untrusted": false,
+      "cleartext_auth": false,
+      "open_relay": false,
+      "starttls_injection": false,
+      "tls": true,
+      "user_enum": false
+     },
+     "seconds": 47.75,
+     "target": "d-hardened/imap:21043",
+     "truth": {
+      "cert_expired": false,
+      "cert_untrusted": false,
+      "cleartext_auth": false,
+      "open_relay": false,
+      "starttls_injection": false,
+      "tls": true,
+      "user_enum": false
+     }
+    },
+    {
+     "pred": {
+      "cert_expired": false,
+      "cert_untrusted": false,
+      "cleartext_auth": false,
+      "open_relay": false,
+      "starttls_injection": false,
+      "tls": true,
+      "user_enum": false
+     },
+     "seconds": 0.19,
+     "target": "d-hardened/pop3:21010",
+     "truth": {
+      "cert_expired": false,
+      "cert_untrusted": false,
+      "cleartext_auth": false,
+      "open_relay": false,
+      "starttls_injection": false,
+      "tls": true,
+      "user_enum": false
+     }
+    },
+    {
+     "pred": {
+      "cert_expired": false,
+      "cert_untrusted": false,
+      "cleartext_auth": false,
+      "open_relay": false,
+      "starttls_injection": false,
+      "tls": true,
+      "user_enum": false
+     },
+     "seconds": 0.14,
+     "target": "d-hardened/sieve:21090",
+     "truth": {
+      "cert_expired": false,
+      "cert_untrusted": false,
+      "cleartext_auth": false,
+      "open_relay": false,
+      "starttls_injection": false,
+      "tls": true,
+      "user_enum": false
+     }
+    },
+    {
+     "pred": {
+      "cert_expired": false,
+      "cert_untrusted": false,
+      "cleartext_auth": false,
+      "open_relay": false,
+      "starttls_injection": false,
+      "tls": true,
+      "user_enum": false
+     },
+     "seconds": 10.16,
+     "target": "d-hardened/imap:21093",
+     "truth": {
+      "cert_expired": false,
+      "cert_untrusted": false,
+      "cleartext_auth": false,
+      "open_relay": false,
+      "starttls_injection": false,
+      "tls": true,
+      "user_enum": false
+     }
+    },
+    {
+     "pred": {
+      "cert_expired": false,
+      "cert_untrusted": false,
+      "cleartext_auth": false,
+      "open_relay": false,
+      "starttls_injection": false,
+      "tls": true,
+      "user_enum": false
+     },
+     "seconds": 0.2,
+     "target": "d-hardened/pop3:21095",
+     "truth": {
+      "cert_expired": false,
+      "cert_untrusted": false,
+      "cleartext_auth": false,
+      "open_relay": false,
+      "starttls_injection": false,
+      "tls": true,
+      "user_enum": false
+     }
+    },
+    {
+     "pred": {
+      "cert_expired": false,
+      "cert_untrusted": false,
+      "cleartext_auth": true,
+      "open_relay": false,
+      "starttls_injection": false,
+      "tls": true,
+      "user_enum": false
+     },
+     "seconds": 9.67,
+     "target": "d-plainauth/imap:21143",
+     "truth": {
+      "cert_expired": false,
+      "cert_untrusted": false,
+      "cleartext_auth": true,
+      "open_relay": false,
+      "starttls_injection": false,
+      "tls": true,
+      "user_enum": false
+     }
+    },
+    {
+     "pred": {
+      "cert_expired": false,
+      "cert_untrusted": false,
+      "cleartext_auth": true,
+      "open_relay": false,
+      "starttls_injection": false,
+      "tls": true,
+      "user_enum": false
+     },
+     "seconds": 0.22,
+     "target": "d-plainauth/pop3:21110",
+     "truth": {
+      "cert_expired": false,
+      "cert_untrusted": false,
+      "cleartext_auth": true,
+      "open_relay": false,
+      "starttls_injection": false,
+      "tls": true,
+      "user_enum": false
+     }
+    },
+    {
+     "pred": {
+      "cert_expired": false,
+      "cert_untrusted": false,
+      "cleartext_auth": true,
+      "open_relay": false,
+      "starttls_injection": false,
+      "tls": true,
+      "user_enum": false
+     },
+     "seconds": 0.19,
+     "target": "d-plainauth/sieve:21190",
+     "truth": {
+      "cert_expired": false,
+      "cert_untrusted": false,
+      "cleartext_auth": true,
+      "open_relay": false,
+      "starttls_injection": false,
+      "tls": true,
+      "user_enum": false
+     }
+    },
+    {
+     "pred": {
+      "cert_expired": false,
+      "cert_untrusted": false,
+      "cleartext_auth": false,
+      "open_relay": false,
+      "starttls_injection": false,
+      "tls": true,
+      "user_enum": false
+     },
+     "seconds": 10.2,
+     "target": "d-plainauth/imap:21193",
+     "truth": {
+      "cert_expired": false,
+      "cert_untrusted": false,
+      "cleartext_auth": false,
+      "open_relay": false,
+      "starttls_injection": false,
+      "tls": true,
+      "user_enum": false
+     }
+    },
+    {
+     "pred": {
+      "cert_expired": false,
+      "cert_untrusted": false,
+      "cleartext_auth": false,
+      "open_relay": false,
+      "starttls_injection": false,
+      "tls": true,
+      "user_enum": false
+     },
+     "seconds": 0.22,
+     "target": "d-plainauth/pop3:21195",
+     "truth": {
+      "cert_expired": false,
+      "cert_untrusted": false,
+      "cleartext_auth": false,
+      "open_relay": false,
+      "starttls_injection": false,
+      "tls": true,
+      "user_enum": false
+     }
+    },
+    {
+     "pred": {
+      "cert_expired": false,
+      "cert_untrusted": false,
+      "cleartext_auth": true,
+      "open_relay": false,
+      "starttls_injection": false,
+      "tls": false,
+      "user_enum": false
+     },
+     "seconds": 48.23,
+     "target": "d-notls/imap:21243",
+     "truth": {
+      "cert_expired": false,
+      "cert_untrusted": false,
+      "cleartext_auth": true,
+      "open_relay": false,
+      "starttls_injection": false,
+      "tls": false,
+      "user_enum": false
+     }
+    },
+    {
+     "pred": {
+      "cert_expired": false,
+      "cert_untrusted": false,
+      "cleartext_auth": true,
+      "open_relay": false,
+      "starttls_injection": false,
+      "tls": false,
+      "user_enum": false
+     },
+     "seconds": 0.14,
+     "target": "d-notls/pop3:21210",
+     "truth": {
+      "cert_expired": false,
+      "cert_untrusted": false,
+      "cleartext_auth": true,
+      "open_relay": false,
+      "starttls_injection": false,
+      "tls": false,
+      "user_enum": false
+     }
+    },
+    {
+     "pred": {
+      "cert_expired": false,
+      "cert_untrusted": false,
+      "cleartext_auth": true,
+      "open_relay": false,
+      "starttls_injection": false,
+      "tls": false,
+      "user_enum": false
+     },
+     "seconds": 0.11,
+     "target": "d-notls/sieve:21290",
+     "truth": {
+      "cert_expired": false,
+      "cert_untrusted": false,
+      "cleartext_auth": true,
+      "open_relay": false,
+      "starttls_injection": false,
+      "tls": false,
+      "user_enum": false
+     }
+    },
+    {
+     "pred": {
+      "cert_expired": false,
+      "cert_untrusted": true,
+      "cleartext_auth": false,
+      "open_relay": false,
+      "starttls_injection": false,
+      "tls": true,
+      "user_enum": false
+     },
+     "seconds": 9.66,
+     "target": "d-selfsigned/imap:21343",
+     "truth": {
+      "cert_expired": false,
+      "cert_untrusted": true,
+      "cleartext_auth": false,
+      "open_relay": false,
+      "starttls_injection": false,
+      "tls": true,
+      "user_enum": false
+     }
+    },
+    {
+     "pred": {
+      "cert_expired": false,
+      "cert_untrusted": true,
+      "cleartext_auth": false,
+      "open_relay": false,
+      "starttls_injection": false,
+      "tls": true,
+      "user_enum": false
+     },
+     "seconds": 0.23,
+     "target": "d-selfsigned/pop3:21310",
+     "truth": {
+      "cert_expired": false,
+      "cert_untrusted": true,
+      "cleartext_auth": false,
+      "open_relay": false,
+      "starttls_injection": false,
+      "tls": true,
+      "user_enum": false
+     }
+    },
+    {
+     "pred": {
+      "cert_expired": false,
+      "cert_untrusted": true,
+      "cleartext_auth": false,
+      "open_relay": false,
+      "starttls_injection": false,
+      "tls": true,
+      "user_enum": false
+     },
+     "seconds": 0.13,
+     "target": "d-selfsigned/sieve:21390",
+     "truth": {
+      "cert_expired": false,
+      "cert_untrusted": true,
+      "cleartext_auth": false,
+      "open_relay": false,
+      "starttls_injection": false,
+      "tls": true,
+      "user_enum": false
+     }
+    },
+    {
+     "pred": {
+      "cert_expired": false,
+      "cert_untrusted": true,
+      "cleartext_auth": false,
+      "open_relay": false,
+      "starttls_injection": false,
+      "tls": true,
+      "user_enum": false
+     },
+     "seconds": 10.14,
+     "target": "d-selfsigned/imap:21393",
+     "truth": {
+      "cert_expired": false,
+      "cert_untrusted": true,
+      "cleartext_auth": false,
+      "open_relay": false,
+      "starttls_injection": false,
+      "tls": true,
+      "user_enum": false
+     }
+    },
+    {
+     "pred": {
+      "cert_expired": false,
+      "cert_untrusted": true,
+      "cleartext_auth": false,
+      "open_relay": false,
+      "starttls_injection": false,
+      "tls": true,
+      "user_enum": false
+     },
+     "seconds": 0.23,
+     "target": "d-selfsigned/pop3:21395",
+     "truth": {
+      "cert_expired": false,
+      "cert_untrusted": true,
+      "cleartext_auth": false,
+      "open_relay": false,
+      "starttls_injection": false,
+      "tls": true,
+      "user_enum": false
+     }
+    },
+    {
+     "pred": {
+      "cert_expired": true,
+      "cert_untrusted": true,
+      "cleartext_auth": false,
+      "open_relay": false,
+      "starttls_injection": false,
+      "tls": true,
+      "user_enum": false
+     },
+     "seconds": 48.26,
+     "target": "d-expired/imap:21443",
+     "truth": {
+      "cert_expired": true,
+      "cert_untrusted": true,
+      "cleartext_auth": false,
+      "open_relay": false,
+      "starttls_injection": false,
+      "tls": true,
+      "user_enum": false
+     }
+    },
+    {
+     "pred": {
+      "cert_expired": true,
+      "cert_untrusted": true,
+      "cleartext_auth": false,
+      "open_relay": false,
+      "starttls_injection": false,
+      "tls": true,
+      "user_enum": false
+     },
+     "seconds": 0.19,
+     "target": "d-expired/pop3:21410",
+     "truth": {
+      "cert_expired": true,
+      "cert_untrusted": true,
+      "cleartext_auth": false,
+      "open_relay": false,
+      "starttls_injection": false,
+      "tls": true,
+      "user_enum": false
+     }
+    },
+    {
+     "pred": {
+      "cert_expired": true,
+      "cert_untrusted": true,
+      "cleartext_auth": false,
+      "open_relay": false,
+      "starttls_injection": false,
+      "tls": true,
+      "user_enum": false
+     },
+     "seconds": 0.13,
+     "target": "d-expired/sieve:21490",
+     "truth": {
+      "cert_expired": true,
+      "cert_untrusted": true,
+      "cleartext_auth": false,
+      "open_relay": false,
+      "starttls_injection": false,
+      "tls": true,
+      "user_enum": false
+     }
+    },
+    {
+     "pred": {
+      "cert_expired": true,
+      "cert_untrusted": true,
+      "cleartext_auth": false,
+      "open_relay": false,
+      "starttls_injection": false,
+      "tls": true,
+      "user_enum": false
+     },
+     "seconds": 10.15,
+     "target": "d-expired/imap:21493",
+     "truth": {
+      "cert_expired": true,
+      "cert_untrusted": true,
+      "cleartext_auth": false,
+      "open_relay": false,
+      "starttls_injection": false,
+      "tls": true,
+      "user_enum": false
+     }
+    },
+    {
+     "pred": {
+      "cert_expired": true,
+      "cert_untrusted": true,
+      "cleartext_auth": false,
+      "open_relay": false,
+      "starttls_injection": false,
+      "tls": true,
+      "user_enum": false
+     },
+     "seconds": 0.19,
+     "target": "d-expired/pop3:21495",
+     "truth": {
+      "cert_expired": true,
+      "cert_untrusted": true,
+      "cleartext_auth": false,
+      "open_relay": false,
+      "starttls_injection": false,
+      "tls": true,
+      "user_enum": false
+     }
+    },
+    {
+     "pred": {
+      "cert_expired": false,
+      "cert_untrusted": true,
+      "cleartext_auth": false,
+      "open_relay": false,
+      "starttls_injection": false,
+      "tls": true,
+      "user_enum": false
+     },
+     "seconds": 10.18,
+     "target": "d-mismatch/imap:21543",
+     "truth": {
+      "cert_expired": false,
+      "cert_untrusted": true,
+      "cleartext_auth": false,
+      "open_relay": false,
+      "starttls_injection": false,
+      "tls": true,
+      "user_enum": false
+     }
+    },
+    {
+     "pred": {
+      "cert_expired": false,
+      "cert_untrusted": true,
+      "cleartext_auth": false,
+      "open_relay": false,
+      "starttls_injection": false,
+      "tls": true,
+      "user_enum": false
+     },
+     "seconds": 0.2,
+     "target": "d-mismatch/pop3:21510",
+     "truth": {
+      "cert_expired": false,
+      "cert_untrusted": true,
+      "cleartext_auth": false,
+      "open_relay": false,
+      "starttls_injection": false,
+      "tls": true,
+      "user_enum": false
+     }
+    },
+    {
+     "pred": {
+      "cert_expired": false,
+      "cert_untrusted": true,
+      "cleartext_auth": false,
+      "open_relay": false,
+      "starttls_injection": false,
+      "tls": true,
+      "user_enum": false
+     },
+     "seconds": 0.15,
+     "target": "d-mismatch/sieve:21590",
+     "truth": {
+      "cert_expired": false,
+      "cert_untrusted": true,
+      "cleartext_auth": false,
+      "open_relay": false,
+      "starttls_injection": false,
+      "tls": true,
+      "user_enum": false
+     }
+    },
+    {
+     "pred": {
+      "cert_expired": false,
+      "cert_untrusted": true,
+      "cleartext_auth": false,
+      "open_relay": false,
+      "starttls_injection": false,
+      "tls": true,
+      "user_enum": false
+     },
+     "seconds": 10.16,
+     "target": "d-mismatch/imap:21593",
+     "truth": {
+      "cert_expired": false,
+      "cert_untrusted": true,
+      "cleartext_auth": false,
+      "open_relay": false,
+      "starttls_injection": false,
+      "tls": true,
+      "user_enum": false
+     }
+    },
+    {
+     "pred": {
+      "cert_expired": false,
+      "cert_untrusted": true,
+      "cleartext_auth": false,
+      "open_relay": false,
+      "starttls_injection": false,
+      "tls": true,
+      "user_enum": false
+     },
+     "seconds": 0.18,
+     "target": "d-mismatch/pop3:21595",
+     "truth": {
+      "cert_expired": false,
+      "cert_untrusted": true,
+      "cleartext_auth": false,
+      "open_relay": false,
+      "starttls_injection": false,
+      "tls": true,
+      "user_enum": false
+     }
+    },
+    {
+     "pred": {
+      "cert_expired": false,
+      "cert_untrusted": false,
+      "cleartext_auth": false,
+      "open_relay": false,
+      "starttls_injection": false,
+      "tls": true,
+      "user_enum": false
+     },
+     "seconds": 0.33,
+     "target": "s-hardened/smtp:22025",
+     "truth": {
+      "cert_expired": false,
+      "cert_untrusted": false,
+      "cleartext_auth": false,
+      "open_relay": false,
+      "starttls_injection": false,
+      "tls": true,
+      "user_enum": false
+     }
+    },
+    {
+     "pred": {
+      "cert_expired": false,
+      "cert_untrusted": false,
+      "cleartext_auth": false,
+      "open_relay": false,
+      "starttls_injection": false,
+      "tls": true,
+      "user_enum": true
+     },
+     "seconds": 0.33,
+     "target": "s-vrfy/smtp:22125",
+     "truth": {
+      "cert_expired": false,
+      "cert_untrusted": false,
+      "cleartext_auth": false,
+      "open_relay": false,
+      "starttls_injection": false,
+      "tls": true,
+      "user_enum": true
+     }
+    },
+    {
+     "pred": {
+      "cert_expired": false,
+      "cert_untrusted": false,
+      "cleartext_auth": false,
+      "open_relay": false,
+      "starttls_injection": false,
+      "tls": true,
+      "user_enum": true
+     },
+     "seconds": 0.32,
+     "target": "s-rcpt-leak/smtp:22225",
+     "truth": {
+      "cert_expired": false,
+      "cert_untrusted": false,
+      "cleartext_auth": false,
+      "open_relay": false,
+      "starttls_injection": false,
+      "tls": true,
+      "user_enum": true
+     }
+    },
+    {
+     "pred": {
+      "cert_expired": false,
+      "cert_untrusted": false,
+      "cleartext_auth": false,
+      "open_relay": true,
+      "starttls_injection": false,
+      "tls": true,
+      "user_enum": false
+     },
+     "seconds": 0.38,
+     "target": "s-open-relay/smtp:22325",
+     "truth": {
+      "cert_expired": false,
+      "cert_untrusted": false,
+      "cleartext_auth": false,
+      "open_relay": true,
+      "starttls_injection": false,
+      "tls": true,
+      "user_enum": false
+     }
+    },
+    {
+     "pred": {
+      "cert_expired": false,
+      "cert_untrusted": false,
+      "cleartext_auth": true,
+      "open_relay": false,
+      "starttls_injection": false,
+      "tls": false,
+      "user_enum": false
+     },
+     "seconds": 0.34,
+     "target": "s-notls-auth/smtp:22425",
+     "truth": {
+      "cert_expired": false,
+      "cert_untrusted": false,
+      "cleartext_auth": true,
+      "open_relay": false,
+      "starttls_injection": false,
+      "tls": false,
+      "user_enum": false
+     }
+    },
+    {
+     "pred": {
+      "cert_expired": false,
+      "cert_untrusted": true,
+      "cleartext_auth": false,
+      "open_relay": false,
+      "starttls_injection": false,
+      "tls": true,
+      "user_enum": false
+     },
+     "seconds": 0.37,
+     "target": "s-selfsigned/smtp:22525",
+     "truth": {
+      "cert_expired": false,
+      "cert_untrusted": true,
+      "cleartext_auth": false,
+      "open_relay": false,
+      "starttls_injection": false,
+      "tls": true,
+      "user_enum": false
+     }
+    },
+    {
+     "pred": {
+      "cert_expired": true,
+      "cert_untrusted": true,
+      "cleartext_auth": false,
+      "open_relay": false,
+      "starttls_injection": false,
+      "tls": true,
+      "user_enum": false
+     },
+     "seconds": 0.39,
+     "target": "s-expired/smtp:22625",
+     "truth": {
+      "cert_expired": true,
+      "cert_untrusted": true,
+      "cleartext_auth": false,
+      "open_relay": false,
+      "starttls_injection": false,
+      "tls": true,
+      "user_enum": false
+     }
+    },
+    {
+     "pred": {
+      "cert_expired": false,
+      "cert_untrusted": false,
+      "cleartext_auth": false,
+      "open_relay": false,
+      "starttls_injection": false,
+      "tls": true,
+      "user_enum": false
+     },
+     "seconds": 0.95,
+     "target": "s-smtps/smtp:22765",
+     "truth": {
+      "cert_expired": false,
+      "cert_untrusted": false,
+      "cleartext_auth": false,
+      "open_relay": false,
+      "starttls_injection": false,
+      "tls": true,
+      "user_enum": false
+     }
+    },
+    {
+     "pred": {
+      "cert_expired": false,
+      "cert_untrusted": false,
+      "cleartext_auth": true,
+      "open_relay": false,
+      "starttls_injection": false,
+      "tls": false,
+      "user_enum": true
+     },
+     "seconds": 0.16,
+     "target": "x-pop3-userenum",
+     "truth": {
+      "user_enum": true
+     }
+    },
+    {
+     "pred": {
+      "cert_expired": false,
+      "cert_untrusted": false,
+      "cleartext_auth": true,
+      "open_relay": false,
+      "starttls_injection": false,
+      "tls": false,
+      "user_enum": true
+     },
+     "seconds": 0.68,
+     "target": "x-imap-userenum",
+     "truth": {
+      "user_enum": true
+     }
+    },
+    {
+     "pred": {
+      "cert_expired": false,
+      "cert_untrusted": true,
+      "cleartext_auth": false,
+      "open_relay": false,
+      "starttls_injection": true,
+      "tls": true,
+      "user_enum": false
+     },
+     "seconds": 0.31,
+     "target": "x-pop3-stls-injection",
+     "truth": {
+      "starttls_injection": true
+     }
+    },
+    {
+     "pred": {
+      "cert_expired": false,
+      "cert_untrusted": true,
+      "cleartext_auth": false,
+      "open_relay": false,
+      "starttls_injection": true,
+      "tls": true,
+      "user_enum": false
+     },
+     "seconds": 0.36,
+     "target": "x-imap-starttls-injection",
+     "truth": {
+      "starttls_injection": true
+     }
+    },
+    {
+     "pred": {
+      "cert_expired": false,
+      "cert_untrusted": true,
+      "cleartext_auth": false,
+      "open_relay": false,
+      "starttls_injection": true,
+      "tls": true,
+      "user_enum": false
+     },
+     "seconds": 1.19,
+     "target": "x-smtp-starttls-injection",
+     "truth": {
+      "starttls_injection": true
+     }
+    }
+   ],
+   "runtime_seconds": 233.7,
+   "status": "ok",
+   "targets": 41,
+   "targets_per_minute": 10.5
+  },
+  "nmap": {
+   "errors": 0,
+   "median_seconds_per_target": 16.39,
+   "overall": {
+    "f1": 0.6182,
+    "fn": 36,
+    "fp": 6,
+    "fpr": 0.0321,
+    "precision": 0.85,
+    "recall": 0.4857,
+    "tn": 181,
+    "tp": 34
+   },
+   "per_fact": {
+    "cert_expired": {
+     "f1": 0.6667,
+     "fn": 3,
+     "fp": 0,
+     "fpr": 0.0,
+     "precision": 1.0,
+     "recall": 0.5,
+     "tn": 30,
+     "tp": 3
+    },
+    "cert_untrusted": {
+     "f1": 0.5217,
+     "fn": 11,
+     "fp": 0,
+     "fpr": 0.0,
+     "precision": 1.0,
+     "recall": 0.3529,
+     "tn": 19,
+     "tp": 6
+    },
+    "cleartext_auth": {
+     "f1": 0.8333,
+     "fn": 2,
+     "fp": 0,
+     "fpr": 0.0,
+     "precision": 1.0,
+     "recall": 0.7143,
+     "tn": 29,
+     "tp": 5
+    },
+    "open_relay": {
+     "f1": 1.0,
+     "fn": 0,
+     "fp": 0,
+     "fpr": 0.0,
+     "precision": 1.0,
+     "recall": 1.0,
+     "tn": 35,
+     "tp": 1
+    },
+    "starttls_injection": {
+     "f1": 0.0,
+     "fn": 3,
+     "fp": 0,
+     "fpr": 0.0,
+     "precision": 0.0,
+     "recall": 0.0,
+     "tn": 36,
+     "tp": 0
+    },
+    "tls": {
+     "f1": 0.6939,
+     "fn": 15,
+     "fp": 0,
+     "fpr": 0.0,
+     "precision": 1.0,
+     "recall": 0.5312,
+     "tn": 4,
+     "tp": 17
+    },
+    "user_enum": {
+     "f1": 0.3333,
+     "fn": 2,
+     "fp": 6,
+     "fpr": 0.1765,
+     "precision": 0.25,
+     "recall": 0.5,
+     "tn": 28,
+     "tp": 2
+    }
+   },
+   "per_target": [
+    {
+     "pred": {
+      "cert_expired": false,
+      "cert_untrusted": false,
+      "cleartext_auth": false,
+      "open_relay": false,
+      "starttls_injection": false,
+      "tls": true,
+      "user_enum": false
+     },
+     "seconds": 0.25,
+     "target": "d-hardened/imap:21043",
+     "truth": {
+      "cert_expired": false,
+      "cert_untrusted": false,
+      "cleartext_auth": false,
+      "open_relay": false,
+      "starttls_injection": false,
+      "tls": true,
+      "user_enum": false
+     }
+    },
+    {
+     "pred": {
+      "cert_expired": false,
+      "cert_untrusted": false,
+      "cleartext_auth": false,
+      "open_relay": false,
+      "starttls_injection": false,
+      "tls": true,
+      "user_enum": false
+     },
+     "seconds": 6.23,
+     "target": "d-hardened/pop3:21010",
+     "truth": {
+      "cert_expired": false,
+      "cert_untrusted": false,
+      "cleartext_auth": false,
+      "open_relay": false,
+      "starttls_injection": false,
+      "tls": true,
+      "user_enum": false
+     }
+    },
+    {
+     "pred": {
+      "cert_expired": false,
+      "cert_untrusted": false,
+      "cleartext_auth": false,
+      "open_relay": false,
+      "starttls_injection": false,
+      "tls": false,
+      "user_enum": false
+     },
+     "seconds": 0.21,
+     "target": "d-hardened/sieve:21090",
+     "truth": {
+      "cert_expired": false,
+      "cert_untrusted": false,
+      "cleartext_auth": false,
+      "open_relay": false,
+      "starttls_injection": false,
+      "tls": true,
+      "user_enum": false
+     }
+    },
+    {
+     "pred": {
+      "cert_expired": false,
+      "cert_untrusted": false,
+      "cleartext_auth": false,
+      "open_relay": false,
+      "starttls_injection": false,
+      "tls": false,
+      "user_enum": false
+     },
+     "seconds": 16.43,
+     "target": "d-hardened/imap:21093",
+     "truth": {
+      "cert_expired": false,
+      "cert_untrusted": false,
+      "cleartext_auth": false,
+      "open_relay": false,
+      "starttls_injection": false,
+      "tls": true,
+      "user_enum": false
+     }
+    },
+    {
+     "pred": {
+      "cert_expired": false,
+      "cert_untrusted": false,
+      "cleartext_auth": false,
+      "open_relay": false,
+      "starttls_injection": false,
+      "tls": false,
+      "user_enum": false
+     },
+     "seconds": 16.4,
+     "target": "d-hardened/pop3:21095",
+     "truth": {
+      "cert_expired": false,
+      "cert_untrusted": false,
+      "cleartext_auth": false,
+      "open_relay": false,
+      "starttls_injection": false,
+      "tls": true,
+      "user_enum": false
+     }
+    },
+    {
+     "pred": {
+      "cert_expired": false,
+      "cert_untrusted": false,
+      "cleartext_auth": true,
+      "open_relay": false,
+      "starttls_injection": false,
+      "tls": true,
+      "user_enum": false
+     },
+     "seconds": 0.23,
+     "target": "d-plainauth/imap:21143",
+     "truth": {
+      "cert_expired": false,
+      "cert_untrusted": false,
+      "cleartext_auth": true,
+      "open_relay": false,
+      "starttls_injection": false,
+      "tls": true,
+      "user_enum": false
+     }
+    },
+    {
+     "pred": {
+      "cert_expired": false,
+      "cert_untrusted": false,
+      "cleartext_auth": true,
+      "open_relay": false,
+      "starttls_injection": false,
+      "tls": true,
+      "user_enum": false
+     },
+     "seconds": 6.24,
+     "target": "d-plainauth/pop3:21110",
+     "truth": {
+      "cert_expired": false,
+      "cert_untrusted": false,
+      "cleartext_auth": true,
+      "open_relay": false,
+      "starttls_injection": false,
+      "tls": true,
+      "user_enum": false
+     }
+    },
+    {
+     "pred": {
+      "cert_expired": false,
+      "cert_untrusted": false,
+      "cleartext_auth": false,
+      "open_relay": false,
+      "starttls_injection": false,
+      "tls": false,
+      "user_enum": false
+     },
+     "seconds": 0.23,
+     "target": "d-plainauth/sieve:21190",
+     "truth": {
+      "cert_expired": false,
+      "cert_untrusted": false,
+      "cleartext_auth": true,
+      "open_relay": false,
+      "starttls_injection": false,
+      "tls": true,
+      "user_enum": false
+     }
+    },
+    {
+     "pred": {
+      "cert_expired": false,
+      "cert_untrusted": false,
+      "cleartext_auth": false,
+      "open_relay": false,
+      "starttls_injection": false,
+      "tls": false,
+      "user_enum": false
+     },
+     "seconds": 16.46,
+     "target": "d-plainauth/imap:21193",
+     "truth": {
+      "cert_expired": false,
+      "cert_untrusted": false,
+      "cleartext_auth": false,
+      "open_relay": false,
+      "starttls_injection": false,
+      "tls": true,
+      "user_enum": false
+     }
+    },
+    {
+     "pred": {
+      "cert_expired": false,
+      "cert_untrusted": false,
+      "cleartext_auth": false,
+      "open_relay": false,
+      "starttls_injection": false,
+      "tls": false,
+      "user_enum": false
+     },
+     "seconds": 16.43,
+     "target": "d-plainauth/pop3:21195",
+     "truth": {
+      "cert_expired": false,
+      "cert_untrusted": false,
+      "cleartext_auth": false,
+      "open_relay": false,
+      "starttls_injection": false,
+      "tls": true,
+      "user_enum": false
+     }
+    },
+    {
+     "pred": {
+      "cert_expired": false,
+      "cert_untrusted": false,
+      "cleartext_auth": true,
+      "open_relay": false,
+      "starttls_injection": false,
+      "tls": false,
+      "user_enum": false
+     },
+     "seconds": 0.27,
+     "target": "d-notls/imap:21243",
+     "truth": {
+      "cert_expired": false,
+      "cert_untrusted": false,
+      "cleartext_auth": true,
+      "open_relay": false,
+      "starttls_injection": false,
+      "tls": false,
+      "user_enum": false
+     }
+    },
+    {
+     "pred": {
+      "cert_expired": false,
+      "cert_untrusted": false,
+      "cleartext_auth": true,
+      "open_relay": false,
+      "starttls_injection": false,
+      "tls": false,
+      "user_enum": false
+     },
+     "seconds": 6.29,
+     "target": "d-notls/pop3:21210",
+     "truth": {
+      "cert_expired": false,
+      "cert_untrusted": false,
+      "cleartext_auth": true,
+      "open_relay": false,
+      "starttls_injection": false,
+      "tls": false,
+      "user_enum": false
+     }
+    },
+    {
+     "pred": {
+      "cert_expired": false,
+      "cert_untrusted": false,
+      "cleartext_auth": false,
+      "open_relay": false,
+      "starttls_injection": false,
+      "tls": false,
+      "user_enum": false
+     },
+     "seconds": 149.93,
+     "target": "d-notls/sieve:21290",
+     "truth": {
+      "cert_expired": false,
+      "cert_untrusted": false,
+      "cleartext_auth": true,
+      "open_relay": false,
+      "starttls_injection": false,
+      "tls": false,
+      "user_enum": false
+     }
+    },
+    {
+     "pred": {
+      "cert_expired": false,
+      "cert_untrusted": true,
+      "cleartext_auth": false,
+      "open_relay": false,
+      "starttls_injection": false,
+      "tls": true,
+      "user_enum": false
+     },
+     "seconds": 0.24,
+     "target": "d-selfsigned/imap:21343",
+     "truth": {
+      "cert_expired": false,
+      "cert_untrusted": true,
+      "cleartext_auth": false,
+      "open_relay": false,
+      "starttls_injection": false,
+      "tls": true,
+      "user_enum": false
+     }
+    },
+    {
+     "pred": {
+      "cert_expired": false,
+      "cert_untrusted": true,
+      "cleartext_auth": false,
+      "open_relay": false,
+      "starttls_injection": false,
+      "tls": true,
+      "user_enum": false
+     },
+     "seconds": 6.24,
+     "target": "d-selfsigned/pop3:21310",
+     "truth": {
+      "cert_expired": false,
+      "cert_untrusted": true,
+      "cleartext_auth": false,
+      "open_relay": false,
+      "starttls_injection": false,
+      "tls": true,
+      "user_enum": false
+     }
+    },
+    {
+     "pred": {
+      "cert_expired": false,
+      "cert_untrusted": false,
+      "cleartext_auth": false,
+      "open_relay": false,
+      "starttls_injection": false,
+      "tls": false,
+      "user_enum": false
+     },
+     "seconds": 0.29,
+     "target": "d-selfsigned/sieve:21390",
+     "truth": {
+      "cert_expired": false,
+      "cert_untrusted": true,
+      "cleartext_auth": false,
+      "open_relay": false,
+      "starttls_injection": false,
+      "tls": true,
+      "user_enum": false
+     }
+    },
+    {
+     "pred": {
+      "cert_expired": false,
+      "cert_untrusted": false,
+      "cleartext_auth": false,
+      "open_relay": false,
+      "starttls_injection": false,
+      "tls": false,
+      "user_enum": false
+     },
+     "seconds": 16.51,
+     "target": "d-selfsigned/imap:21393",
+     "truth": {
+      "cert_expired": false,
+      "cert_untrusted": true,
+      "cleartext_auth": false,
+      "open_relay": false,
+      "starttls_injection": false,
+      "tls": true,
+      "user_enum": false
+     }
+    },
+    {
+     "pred": {
+      "cert_expired": false,
+      "cert_untrusted": false,
+      "cleartext_auth": false,
+      "open_relay": false,
+      "starttls_injection": false,
+      "tls": false,
+      "user_enum": false
+     },
+     "seconds": 16.55,
+     "target": "d-selfsigned/pop3:21395",
+     "truth": {
+      "cert_expired": false,
+      "cert_untrusted": true,
+      "cleartext_auth": false,
+      "open_relay": false,
+      "starttls_injection": false,
+      "tls": true,
+      "user_enum": false
+     }
+    },
+    {
+     "pred": {
+      "cert_expired": true,
+      "cert_untrusted": true,
+      "cleartext_auth": false,
+      "open_relay": false,
+      "starttls_injection": false,
+      "tls": true,
+      "user_enum": false
+     },
+     "seconds": 0.27,
+     "target": "d-expired/imap:21443",
+     "truth": {
+      "cert_expired": true,
+      "cert_untrusted": true,
+      "cleartext_auth": false,
+      "open_relay": false,
+      "starttls_injection": false,
+      "tls": true,
+      "user_enum": false
+     }
+    },
+    {
+     "pred": {
+      "cert_expired": true,
+      "cert_untrusted": true,
+      "cleartext_auth": false,
+      "open_relay": false,
+      "starttls_injection": false,
+      "tls": true,
+      "user_enum": false
+     },
+     "seconds": 6.25,
+     "target": "d-expired/pop3:21410",
+     "truth": {
+      "cert_expired": true,
+      "cert_untrusted": true,
+      "cleartext_auth": false,
+      "open_relay": false,
+      "starttls_injection": false,
+      "tls": true,
+      "user_enum": false
+     }
+    },
+    {
+     "pred": {
+      "cert_expired": false,
+      "cert_untrusted": false,
+      "cleartext_auth": false,
+      "open_relay": false,
+      "starttls_injection": false,
+      "tls": false,
+      "user_enum": false
+     },
+     "seconds": 0.29,
+     "target": "d-expired/sieve:21490",
+     "truth": {
+      "cert_expired": true,
+      "cert_untrusted": true,
+      "cleartext_auth": false,
+      "open_relay": false,
+      "starttls_injection": false,
+      "tls": true,
+      "user_enum": false
+     }
+    },
+    {
+     "pred": {
+      "cert_expired": false,
+      "cert_untrusted": false,
+      "cleartext_auth": false,
+      "open_relay": false,
+      "starttls_injection": false,
+      "tls": false,
+      "user_enum": false
+     },
+     "seconds": 16.42,
+     "target": "d-expired/imap:21493",
+     "truth": {
+      "cert_expired": true,
+      "cert_untrusted": true,
+      "cleartext_auth": false,
+      "open_relay": false,
+      "starttls_injection": false,
+      "tls": true,
+      "user_enum": false
+     }
+    },
+    {
+     "pred": {
+      "cert_expired": false,
+      "cert_untrusted": false,
+      "cleartext_auth": false,
+      "open_relay": false,
+      "starttls_injection": false,
+      "tls": false,
+      "user_enum": false
+     },
+     "seconds": 16.39,
+     "target": "d-expired/pop3:21495",
+     "truth": {
+      "cert_expired": true,
+      "cert_untrusted": true,
+      "cleartext_auth": false,
+      "open_relay": false,
+      "starttls_injection": false,
+      "tls": true,
+      "user_enum": false
+     }
+    },
+    {
+     "pred": {
+      "cert_expired": false,
+      "cert_untrusted": false,
+      "cleartext_auth": false,
+      "open_relay": false,
+      "starttls_injection": false,
+      "tls": true,
+      "user_enum": false
+     },
+     "seconds": 0.27,
+     "target": "d-mismatch/imap:21543",
+     "truth": {
+      "cert_expired": false,
+      "cert_untrusted": true,
+      "cleartext_auth": false,
+      "open_relay": false,
+      "starttls_injection": false,
+      "tls": true,
+      "user_enum": false
+     }
+    },
+    {
+     "pred": {
+      "cert_expired": false,
+      "cert_untrusted": false,
+      "cleartext_auth": false,
+      "open_relay": false,
+      "starttls_injection": false,
+      "tls": true,
+      "user_enum": false
+     },
+     "seconds": 6.26,
+     "target": "d-mismatch/pop3:21510",
+     "truth": {
+      "cert_expired": false,
+      "cert_untrusted": true,
+      "cleartext_auth": false,
+      "open_relay": false,
+      "starttls_injection": false,
+      "tls": true,
+      "user_enum": false
+     }
+    },
+    {
+     "pred": {
+      "cert_expired": false,
+      "cert_untrusted": false,
+      "cleartext_auth": false,
+      "open_relay": false,
+      "starttls_injection": false,
+      "tls": false,
+      "user_enum": false
+     },
+     "seconds": 0.25,
+     "target": "d-mismatch/sieve:21590",
+     "truth": {
+      "cert_expired": false,
+      "cert_untrusted": true,
+      "cleartext_auth": false,
+      "open_relay": false,
+      "starttls_injection": false,
+      "tls": true,
+      "user_enum": false
+     }
+    },
+    {
+     "pred": {
+      "cert_expired": false,
+      "cert_untrusted": false,
+      "cleartext_auth": false,
+      "open_relay": false,
+      "starttls_injection": false,
+      "tls": false,
+      "user_enum": false
+     },
+     "seconds": 16.41,
+     "target": "d-mismatch/imap:21593",
+     "truth": {
+      "cert_expired": false,
+      "cert_untrusted": true,
+      "cleartext_auth": false,
+      "open_relay": false,
+      "starttls_injection": false,
+      "tls": true,
+      "user_enum": false
+     }
+    },
+    {
+     "pred": {
+      "cert_expired": false,
+      "cert_untrusted": false,
+      "cleartext_auth": false,
+      "open_relay": false,
+      "starttls_injection": false,
+      "tls": false,
+      "user_enum": false
+     },
+     "seconds": 16.4,
+     "target": "d-mismatch/pop3:21595",
+     "truth": {
+      "cert_expired": false,
+      "cert_untrusted": true,
+      "cleartext_auth": false,
+      "open_relay": false,
+      "starttls_injection": false,
+      "tls": true,
+      "user_enum": false
+     }
+    },
+    {
+     "pred": {
+      "cert_expired": false,
+      "cert_untrusted": false,
+      "cleartext_auth": false,
+      "open_relay": false,
+      "starttls_injection": false,
+      "tls": true,
+      "user_enum": true
+     },
+     "seconds": 29.37,
+     "target": "s-hardened/smtp:22025",
+     "truth": {
+      "cert_expired": false,
+      "cert_untrusted": false,
+      "cleartext_auth": false,
+      "open_relay": false,
+      "starttls_injection": false,
+      "tls": true,
+      "user_enum": false
+     }
+    },
+    {
+     "pred": {
+      "cert_expired": false,
+      "cert_untrusted": false,
+      "cleartext_auth": false,
+      "open_relay": false,
+      "starttls_injection": false,
+      "tls": true,
+      "user_enum": true
+     },
+     "seconds": 29.45,
+     "target": "s-vrfy/smtp:22125",
+     "truth": {
+      "cert_expired": false,
+      "cert_untrusted": false,
+      "cleartext_auth": false,
+      "open_relay": false,
+      "starttls_injection": false,
+      "tls": true,
+      "user_enum": true
+     }
+    },
+    {
+     "pred": {
+      "cert_expired": false,
+      "cert_untrusted": false,
+      "cleartext_auth": false,
+      "open_relay": false,
+      "starttls_injection": false,
+      "tls": true,
+      "user_enum": true
+     },
+     "seconds": 29.36,
+     "target": "s-rcpt-leak/smtp:22225",
+     "truth": {
+      "cert_expired": false,
+      "cert_untrusted": false,
+      "cleartext_auth": false,
+      "open_relay": false,
+      "starttls_injection": false,
+      "tls": true,
+      "user_enum": true
+     }
+    },
+    {
+     "pred": {
+      "cert_expired": false,
+      "cert_untrusted": false,
+      "cleartext_auth": false,
+      "open_relay": true,
+      "starttls_injection": false,
+      "tls": true,
+      "user_enum": true
+     },
+     "seconds": 11.38,
+     "target": "s-open-relay/smtp:22325",
+     "truth": {
+      "cert_expired": false,
+      "cert_untrusted": false,
+      "cleartext_auth": false,
+      "open_relay": true,
+      "starttls_injection": false,
+      "tls": true,
+      "user_enum": false
+     }
+    },
+    {
+     "pred": {
+      "cert_expired": false,
+      "cert_untrusted": false,
+      "cleartext_auth": true,
+      "open_relay": false,
+      "starttls_injection": false,
+      "tls": false,
+      "user_enum": true
+     },
+     "seconds": 29.36,
+     "target": "s-notls-auth/smtp:22425",
+     "truth": {
+      "cert_expired": false,
+      "cert_untrusted": false,
+      "cleartext_auth": true,
+      "open_relay": false,
+      "starttls_injection": false,
+      "tls": false,
+      "user_enum": false
+     }
+    },
+    {
+     "pred": {
+      "cert_expired": false,
+      "cert_untrusted": true,
+      "cleartext_auth": false,
+      "open_relay": false,
+      "starttls_injection": false,
+      "tls": true,
+      "user_enum": true
+     },
+     "seconds": 29.4,
+     "target": "s-selfsigned/smtp:22525",
+     "truth": {
+      "cert_expired": false,
+      "cert_untrusted": true,
+      "cleartext_auth": false,
+      "open_relay": false,
+      "starttls_injection": false,
+      "tls": true,
+      "user_enum": false
+     }
+    },
+    {
+     "pred": {
+      "cert_expired": true,
+      "cert_untrusted": true,
+      "cleartext_auth": false,
+      "open_relay": false,
+      "starttls_injection": false,
+      "tls": true,
+      "user_enum": true
+     },
+     "seconds": 29.37,
+     "target": "s-expired/smtp:22625",
+     "truth": {
+      "cert_expired": true,
+      "cert_untrusted": true,
+      "cleartext_auth": false,
+      "open_relay": false,
+      "starttls_injection": false,
+      "tls": true,
+      "user_enum": false
+     }
+    },
+    {
+     "pred": {
+      "cert_expired": false,
+      "cert_untrusted": false,
+      "cleartext_auth": false,
+      "open_relay": false,
+      "starttls_injection": false,
+      "tls": true,
+      "user_enum": true
+     },
+     "seconds": 40.47,
+     "target": "s-smtps/smtp:22765",
+     "truth": {
+      "cert_expired": false,
+      "cert_untrusted": false,
+      "cleartext_auth": false,
+      "open_relay": false,
+      "starttls_injection": false,
+      "tls": true,
+      "user_enum": false
+     }
+    },
+    {
+     "pred": {
+      "cert_expired": false,
+      "cert_untrusted": false,
+      "cleartext_auth": true,
+      "open_relay": false,
+      "starttls_injection": false,
+      "tls": false,
+      "user_enum": false
+     },
+     "seconds": 0.27,
+     "target": "x-pop3-userenum",
+     "truth": {
+      "user_enum": true
+     }
+    },
+    {
+     "pred": {
+      "cert_expired": false,
+      "cert_untrusted": false,
+      "cleartext_auth": false,
+      "open_relay": false,
+      "starttls_injection": false,
+      "tls": false,
+      "user_enum": false
+     },
+     "seconds": 151.4,
+     "target": "x-imap-userenum",
+     "truth": {
+      "user_enum": true
+     }
+    },
+    {
+     "pred": {
+      "cert_expired": false,
+      "cert_untrusted": false,
+      "cleartext_auth": false,
+      "open_relay": false,
+      "starttls_injection": false,
+      "tls": true,
+      "user_enum": false
+     },
+     "seconds": 0.35,
+     "target": "x-pop3-stls-injection",
+     "truth": {
+      "starttls_injection": true
+     }
+    },
+    {
+     "pred": {
+      "cert_expired": false,
+      "cert_untrusted": false,
+      "cleartext_auth": false,
+      "open_relay": false,
+      "starttls_injection": false,
+      "tls": false,
+      "user_enum": false
+     },
+     "seconds": 146.46,
+     "target": "x-imap-starttls-injection",
+     "truth": {
+      "starttls_injection": true
+     }
+    },
+    {
+     "pred": {
+      "cert_expired": false,
+      "cert_untrusted": false,
+      "cleartext_auth": false,
+      "open_relay": false,
+      "starttls_injection": false,
+      "tls": false,
+      "user_enum": false
+     },
+     "seconds": 151.38,
+     "target": "x-smtp-starttls-injection",
+     "truth": {
+      "starttls_injection": true
+     }
+    }
+   ],
+   "runtime_seconds": 1032.6,
+   "status": "ok",
+   "targets": 41,
+   "targets_per_minute": 2.4
+  }
+ }
+}

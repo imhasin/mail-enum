@@ -67,20 +67,37 @@ def _int_range(lo: int, hi: int):
     return check
 
 
-def read_lines(path: str) -> List[str]:
+MAX_LIST_LINES = 100_000      # wordlists / user:pass lists
+MAX_LINE_CHARS = 4096         # a username or password longer than this isn't one
+
+
+def _bounded_lines(path: str):
+    """Yield stripped lines from a regular file, at most MAX_LIST_LINES of at most
+    MAX_LINE_CHARS each - so /dev/zero, a FIFO or a multi-GB file can't hang the
+    run or eat memory."""
+    if not os.path.isfile(path):
+        raise SystemExit(f"mail-enum: {path} is not a regular file")
     with open(path, "r", encoding="utf-8", errors="replace") as fh:
-        return [line.strip() for line in fh if line.strip() and not line.startswith("#")]
+        for _ in range(MAX_LIST_LINES):
+            line = fh.readline(MAX_LINE_CHARS + 1)
+            if not line:
+                return
+            if len(line) > MAX_LINE_CHARS:
+                raise SystemExit(f"mail-enum: {path} has a line over {MAX_LINE_CHARS} characters; not a word/credential list")
+            yield line.strip()
+
+
+def read_lines(path: str) -> List[str]:
+    return [line for line in _bounded_lines(path) if line and not line.startswith("#")]
 
 
 def read_pairs(path: str) -> List[Tuple[str, str]]:
     pairs = []
-    with open(path, "r", encoding="utf-8", errors="replace") as fh:
-        for line in fh:
-            line = line.strip()
-            if not line or line.startswith("#") or ":" not in line:
-                continue
-            user, _, password = line.partition(":")
-            pairs.append((user, password))
+    for line in _bounded_lines(path):
+        if not line or line.startswith("#") or ":" not in line:
+            continue
+        user, _, password = line.partition(":")
+        pairs.append((user, password))
     return pairs
 
 
@@ -168,8 +185,10 @@ def build_parser() -> argparse.ArgumentParser:
 def _load_creds(args, reporter: Reporter) -> Tuple[Optional[str], Optional[str]]:
     user, password = args.user, args.password
     if args.password_file:
+        if not os.path.isfile(args.password_file):
+            raise SystemExit(f"--password-file {args.password_file} is not a regular file")
         with open(args.password_file, "r", encoding="utf-8") as fh:
-            password = fh.readline().rstrip("\n")
+            password = fh.readline(MAX_LINE_CHARS).rstrip("\r\n")
     if args.creds_file:
         try:
             file_creds = load_creds_file(args.creds_file, warn=reporter.warn_stderr)

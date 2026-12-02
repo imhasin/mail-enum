@@ -6,3 +6,6 @@ build/
 dist/
 .pytest_cache/
 src/mail_enum/_version.py
+.coverage
+coverage.xml
+benchmark/__pycache__/

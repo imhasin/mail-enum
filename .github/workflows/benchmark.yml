@@ -1,0 +1,30 @@
+name: Benchmark
+
+on:
+  workflow_dispatch:
+  schedule:
+    - cron: "0 6 * * 1"
+
+permissions:
+  contents: read
+
+jobs:
+  benchmark:
+    runs-on: ubuntu-latest
+    timeout-minutes: 120
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          fetch-depth: 0
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+      - run: make services-deps
+      - run: sudo apt-get install -y -qq nmap
+      - run: python -m pip install -e '.[test]'
+      - run: sudo -E env "PATH=$PATH" python benchmark/services.py up --workdir /tmp/mail-enum-bench
+      - run: python benchmark/run_benchmark.py --profiles /tmp/mail-enum-bench/profiles.json
+      - uses: actions/upload-artifact@v4
+        with:
+          name: benchmark-results
+          path: benchmark/results/

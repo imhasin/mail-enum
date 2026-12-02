@@ -121,6 +121,9 @@ class LineSocket:
                 if remaining <= 0:
                     raise TimeoutError("deadline exceeded waiting for a line")
                 self._sock.settimeout(min(self.read_timeout, remaining))
+            else:
+                # undo any shorter timeout a previous deadline-bounded read left behind
+                self._sock.settimeout(self.read_timeout)
             self._buf += self._recv_chunk()
         line, _, rest = self._buf.partition(b"\n")
         if len(line) > max_len:
@@ -140,6 +143,8 @@ class LineSocket:
                 if remaining <= 0:
                     raise TimeoutError("deadline exceeded waiting for literal data")
                 self._sock.settimeout(min(self.read_timeout, remaining))
+            else:
+                self._sock.settimeout(self.read_timeout)
             self._buf += self._recv_chunk()
         data, self._buf = self._buf[:nbytes], self._buf[nbytes:]
         return data

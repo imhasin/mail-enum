@@ -669,7 +669,7 @@ def smtp_hostile_malformed_response_handler():
 # ManageSieve fakes
 # --------------------------------------------------------------------------- #
 
-def sieve_basic_handler(starttls=True, users=None, scripts=("vacation", "spam-filter")):
+def sieve_basic_handler(starttls=True, users=None, scripts=("vacation", "spam-filter"), rfc5804_post_tls_caps=True):
     users = users or {"alice": "Summer2024!"}
 
     def greeting(conn, tls_active):
@@ -698,6 +698,8 @@ def sieve_basic_handler(starttls=True, users=None, scripts=("vacation", "spam-fi
                 _sendall(conn, "OK\r\n")
                 conn = _smtp_tls_wrap(conn)
                 tls_active = True
+                if rfc5804_post_tls_caps:
+                    greeting(conn, tls_active)  # RFC 5804 2.2: capabilities re-sent unprompted after TLS
             elif cmd == "AUTHENTICATE":
                 # AUTHENTICATE "PLAIN" "<b64>"
                 import re as _re
