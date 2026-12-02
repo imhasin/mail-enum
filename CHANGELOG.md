@@ -1,10 +1,16 @@
 # Changelog
 
 All notable changes to mail-enum are documented here. The format follows
-[Keep a Changelog](https://keepachangelog.com/en/1.1.0/); the project version is derived from
-git tags (see the README).
+[Keep a Changelog](https://keepachangelog.com/en/1.1.0/) and the project uses
+[Semantic Versioning](https://semver.org/). The installed version is derived from git tags.
 
 ## [Unreleased]
+
+## [0.2.0] - 2026-12-02
+
+Minor release. IMAP `STATUS` now covers every mailbox by default, but `--max-mailboxes` still
+narrows it, intrusive probes stay opt-in, and no flag, JSON key or exit code was removed or
+renamed.
 
 ### Changed
 - **Deepest passive coverage by default; flags only narrow it.** After a successful IMAP
@@ -16,6 +22,8 @@ git tags (see the README).
   enumeration (`--user-enum`), multi-credential testing (`--user-pass-list`/`--allow-bruteforce`),
   the SMTP open-relay probe (`--open-relay-test`) and mailbox header fetching (`--fetch-headers`) —
   stays opt-in by design.
+- README trimmed to install, how it works, why it exists and a docs link; manual, methodology,
+  benchmark, scope and development notes move to a MkDocs site in `docs/`.
 
 ### Added
 - `auth-before-starttls` finding (medium): STARTTLS works, but authentication was already
@@ -44,7 +52,19 @@ git tags (see the README).
   `/dev/zero` or a multi-GB file. That hung the run or exhausted memory. They now have to
   be regular files, with size, line-count and line-length limits.
 
-### Added (initial release)
+### Security
+- The ManageSieve wrong-password-reported-as-valid bug above meant false credential hits;
+  fixed and covered by golden transcripts.
+- Input files (`--creds-file`, password file, user and credential lists) must be regular
+  files with size, line-count and line-length limits (no FIFO / `/dev/zero` hangs).
+- Workflows: the new docs workflow runs with `contents: read`; Pages write only on its deploy job.
+
+## [0.1.0] - 2026-12-02
+
+First release under the mail-enum name (it started the same day as the unreleased
+`pop3imap-enum`, POP3/IMAP only).
+
+### Added
 - Initial release: POP3 (110/995), IMAP (143/993), SMTP (25/465/587), and ManageSieve
   (4190) enumeration.
   - Banner/`CAPA`/`CAPABILITY`/`EHLO` grab, including POP3 APOP challenge detection and
@@ -76,9 +96,13 @@ git tags (see the README).
     responses (including SMTP `421`) or `--max-consecutive-failures` failures in a row.
     SMTP tries `AUTH PLAIN`/`AUTH LOGIN`; ManageSieve uses `AUTHENTICATE "PLAIN"`.
   - Bounded, read-only post-auth enumeration: POP3 `STAT`/`UIDL`/`TOP`; IMAP
-    `LIST`/`STATUS` (all mailboxes by default; narrow with `--max-mailboxes`) and a bounded `FETCH BODY.PEEK[HEADER]`;
+    `LIST`/`STATUS` (first 50 mailboxes by default, `--max-mailboxes`) and a bounded `FETCH BODY.PEEK[HEADER]`;
     ManageSieve `LISTSCRIPTS`.
   - `--json`/`--report`: the same shared cross-tool finding schema (`schema_version
     "1.0"`) as `snmp-pentest-tool` and `sharesift`.
   - `--creds-file`: reads this tool's `mail:` section of the shared YAML credentials
     file format used across the other imhasin pentest tools.
+
+[Unreleased]: https://github.com/imhasin/mail-enum/compare/v0.2.0...HEAD
+[0.2.0]: https://github.com/imhasin/mail-enum/compare/v0.1.0...v0.2.0
+[0.1.0]: https://github.com/imhasin/mail-enum/releases/tag/v0.1.0
