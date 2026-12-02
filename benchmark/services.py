@@ -309,18 +309,18 @@ def up(work: Path) -> dict:
         if not shutil.which(binary) and not os.path.exists(f"/usr/sbin/{binary}"):
             sys.exit(f"{binary} not installed")
     work.mkdir(parents=True, exist_ok=True)
-    os.chmod(work, 0o755)
+    os.chmod(work, 0o711)  # traverse-only: the daemons' unprivileged users reach their own subpaths
     certs = make_certs(work / "certs")
     # dovecot reads keys as root before dropping privileges; postfix likewise
     users = work / "users"
     users.write_text("".join(f"{u}:{{PLAIN}}{p}\n" for u, p in MAIL_USERS.items()))
-    os.chmod(users, 0o640)
-    shutil.chown(users, group="dovecot")
+    shutil.chown(users, user="dovecot", group="dovecot")  # throwaway lab creds; only dovecot's auth reads it
+    os.chmod(users, 0o600)
     for u in MAIL_USERS:
         md = work / "mail" / u
         md.mkdir(parents=True, exist_ok=True)
         shutil.chown(md, user=SYSTEM_USER, group=SYSTEM_USER)
-    os.chmod(work / "mail", 0o755)
+    os.chmod(work / "mail", 0o711)
 
     targets: list[dict] = []
     for i, (name, ssl, no_plain, cert_kind, base) in enumerate(DOVECOT_PROFILES):

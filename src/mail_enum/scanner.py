@@ -247,7 +247,7 @@ def verify_credentials(
             rate_limiter.wait()
         ok, text = attempt(user, password)
         if ok:
-            reporter.success(f"Valid credentials: {user!r} / {'*' * min(len(password), 12)}")
+            reporter.success(f"Valid credentials: {user!r} / (password not echoed)")
             valid.append((user, password))
             reporter.add_finding(target, "credential-verified", "high", {"username": user},
                                   description=f"Supplied credentials for '{user}' authenticated successfully",
