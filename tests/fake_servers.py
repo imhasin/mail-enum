@@ -140,8 +140,9 @@ def _recv_command(conn, max_len=8192) -> str:
 # POP3 fakes
 # --------------------------------------------------------------------------- #
 
-def pop3_basic_handler(users=None, stls=True, apop=True):
+def pop3_basic_handler(users=None, stls=True, apop=True, messages=None):
     users = users or {"alice": "Summer2024!"}
+    messages = list(messages or [])
 
     def handler(conn: socket.socket):
         banner = "+OK POP3 ready" + (" <1234.1700000000@test.invalid>" if apop else "") + "\r\n"
@@ -189,11 +190,17 @@ def pop3_basic_handler(users=None, stls=True, apop=True):
                     _sendall(conn, "-ERR authentication failed\r\n")
                     authed_user = None
             elif cmd == "STAT":
-                _sendall(conn, "+OK 2 320\r\n")
+                _sendall(conn, f"+OK {len(messages)} 320\r\n" if messages else "+OK 2 320\r\n")
             elif cmd == "UIDL":
                 _sendall(conn, "+OK\r\n1 uid-aaa\r\n2 uid-bbb\r\n.\r\n")
             elif cmd == "TOP":
-                _sendall(conn, "+OK\r\nSubject: hello\r\nFrom: a@b.test\r\n.\r\n")
+                num = int(rest.split()[0]) if rest.split() and rest.split()[0].isdigit() else 0
+                if messages and 1 <= num <= len(messages):
+                    body = messages[num - 1].replace("\r\n", "\n").split("\n")
+                    stuffed = "".join(("." + ln if ln.startswith(".") else ln) + "\r\n" for ln in body)
+                    _sendall(conn, "+OK\r\n" + stuffed + ".\r\n")
+                else:
+                    _sendall(conn, "+OK\r\nSubject: hello\r\nFrom: a@b.test\r\n.\r\n")
             elif cmd == "QUIT":
                 _sendall(conn, "+OK bye\r\n")
                 return
@@ -335,8 +342,9 @@ def pop3_hostile_slowloris_handler():
 # IMAP fakes
 # --------------------------------------------------------------------------- #
 
-def imap_basic_handler(users=None, starttls=True, mailboxes=None):
+def imap_basic_handler(users=None, starttls=True, mailboxes=None, messages=None):
     users = users or {"alice": "Summer2024!"}
+    messages = list(messages or [])
     mailboxes = mailboxes if mailboxes is not None else {"INBOX": {"MESSAGES": 3, "UNSEEN": 1, "RECENT": 0}}
 
     def send_capability(conn, tag):
@@ -401,6 +409,17 @@ def imap_basic_handler(users=None, starttls=True, mailboxes=None):
                 _sendall(conn, f'* STATUS "{name}" ({kv})\r\n{tag} OK STATUS completed\r\n')
             elif cmd == "SELECT":
                 _sendall(conn, f"{tag} OK [READ-WRITE] SELECT completed\r\n")
+            elif cmd == "EXAMINE":
+                _sendall(conn, f"* {len(messages)} EXISTS\r\n{tag} OK [READ-ONLY] EXAMINE completed\r\n")
+            elif cmd == "FETCH" and "BODY.PEEK[]" in rest.upper():
+                seq = rest.split()[0]
+                num = int(seq) if seq.isdigit() else 0
+                if 1 <= num <= len(messages):
+                    body = messages[num - 1].encode()
+                    _sendall(conn, f"* {num} FETCH (BODY[] {{{len(body)}}}\r\n")
+                    conn.sendall(body)
+                    _sendall(conn, ")\r\n")
+                _sendall(conn, f"{tag} OK FETCH completed\r\n")
             elif cmd == "FETCH":
                 header = b"Subject: hi\r\nFrom: a@b.test\r\n\r\n"
                 _sendall(conn, f"* 1 FETCH (BODY[HEADER] {{{len(header)}}}\r\n")

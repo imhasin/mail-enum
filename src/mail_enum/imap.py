@@ -129,6 +129,14 @@ class ImapClient:
     def select(self, mailbox: str, deadline: Optional[float] = None) -> ImapResponse:
         return self.command("SELECT", [mailbox.encode("utf-8", "replace")], deadline=deadline)
 
+    def examine(self, mailbox: str, deadline: Optional[float] = None) -> ImapResponse:
+        """Read-only SELECT: never changes \\Seen/\\Recent state."""
+        return self.command("EXAMINE", [mailbox.encode("utf-8", "replace")], deadline=deadline)
+
+    def fetch_bodies(self, seq_range: str, deadline: Optional[float] = None) -> ImapResponse:
+        """Whole messages via BODY.PEEK[] (PEEK: does not set \\Seen)."""
+        return self.command("FETCH", [seq_range, "(BODY.PEEK[])"], deadline=deadline)
+
     def fetch_headers(self, seq_range: str, deadline: Optional[float] = None) -> ImapResponse:
         return self.command("FETCH", [seq_range, "(BODY.PEEK[HEADER])"], deadline=deadline)
 
@@ -181,3 +189,14 @@ def parse_status_line(line: str) -> Optional[dict]:
         except ValueError:
             continue
     return {"name": name, "stats": stats}
+
+
+_EXISTS = re.compile(r"^\*\s+(\d+)\s+EXISTS\b", re.IGNORECASE)
+
+
+def parse_exists(untagged: List[str]) -> Optional[int]:
+    for line in untagged:
+        m = _EXISTS.match(line)
+        if m:
+            return int(m.group(1))
+    return None

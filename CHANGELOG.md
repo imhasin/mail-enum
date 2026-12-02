@@ -6,6 +6,27 @@ All notable changes to mail-enum are documented here. The format follows
 
 ## [Unreleased]
 
+## [0.3.0] - 2026-12-02
+
+Minor release: one new opt-in action; no flag, JSON key or exit code removed or renamed.
+
+### Added
+- `--scan-bodies N` (POP3/IMAP, after a successful login): reads the newest N messages read-only
+  (IMAP `EXAMINE` + `BODY.PEEK[]` one message at a time, POP3 `TOP`), decodes MIME
+  (quoted-printable, base64, charsets, HTML to text) and runs it through scansecret-core, the
+  engine sharesift, scansecret and snmp-pentest-tool use. Findings are reported as
+  `secret-in-mail` with the mailbox, rule, paired user and a masked value; `--reveal` shows it.
+  Optional `secrets` extra; without it the flag says how to install the engine and does nothing.
+  The next credential regularly turns up in a mailbox
+  (welcome mails, password-reset threads in Sent); a live Dovecot test found both planted
+  credentials over IMAP and POP3 with the message state unchanged.
+
+### Security
+- Hostile-input bounds on body scanning: 1 MiB per IMAP literal (existing reader cap), 512 KiB of
+  decoded text per message, 16 MiB per run, 64 MIME parts, 200 messages; a malformed message is
+  skipped, never fatal. Values and any decoded plaintext in notes are masked unless `--reveal`.
+- `cryptography` floor raised to 48.0.1 (the previous `<46` cap held installs on older releases).
+
 ## [0.2.0] - 2026-12-02
 
 Minor release. IMAP `STATUS` now covers every mailbox by default, but `--max-mailboxes` still
@@ -103,6 +124,7 @@ First release under the mail-enum name (it started the same day as the unrelease
   - `--creds-file`: reads this tool's `mail:` section of the shared YAML credentials
     file format used across the other imhasin pentest tools.
 
-[Unreleased]: https://github.com/imhasin/mail-enum/compare/v0.2.0...HEAD
+[Unreleased]: https://github.com/imhasin/mail-enum/compare/v0.3.0...HEAD
+[0.3.0]: https://github.com/imhasin/mail-enum/compare/v0.2.0...v0.3.0
 [0.2.0]: https://github.com/imhasin/mail-enum/compare/v0.1.0...v0.2.0
 [0.1.0]: https://github.com/imhasin/mail-enum/releases/tag/v0.1.0

@@ -11,15 +11,24 @@ requires-python = ">=3.9"
 license = { text = "MIT" }
 dependencies = [
     "PyYAML>=6.0,<7",
-    "cryptography>=42.0.0,<46",
+    # same floor as scansecret-core: older releases have published CVEs, and the
+    # optional [secrets] engine below would not install next to a lower cap
+    "cryptography>=48.0.1",
 ]
 
 [project.optional-dependencies]
+# --scan-bodies: the shared secret-detection engine (also used by smb-sharesift,
+# scansecret and snmp-pentest-tool). Pinned to a commit/tag like the sibling tools.
+# scansecret-core 0.4.0 (merge of imhasin/scansecret-core#8); swap to the v0.4.0 tag once it is pushed
+secrets = ["scansecret-core @ git+https://github.com/imhasin/scansecret-core.git@1f6ab287a2848242b563fd7693e89712c7006663"]
 dev = ["pytest>=7", "pytest-cov>=4"]
 test = ["pytest>=7", "pytest-cov>=4"]
 
 [project.scripts]
 mail-enum = "mail_enum.cli:main"
+
+[tool.hatch.metadata]
+allow-direct-references = true  # scansecret-core comes from its git repo, not PyPI
 
 [tool.hatch.build.targets.wheel]
 packages = ["src/mail_enum"]

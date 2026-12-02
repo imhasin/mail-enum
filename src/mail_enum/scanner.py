@@ -306,6 +306,8 @@ def pop3_scan(
     allow_bruteforce: bool = False,
     max_consecutive_failures: int = 5,
     fetch_top: int = 0,
+    scan_bodies: int = 0,
+    reveal: bool = False,
     reporter: Optional[Reporter] = None,
 ) -> Dict:
     reporter = reporter or Reporter()
@@ -443,6 +445,9 @@ def pop3_scan(
             auth_client.user(user)
             auth_client.pass_(password)
             summary["mailbox"] = pop3_post_auth(reporter, target, auth_client, fetch_top)
+            if scan_bodies > 0:
+                summary["secrets_in_mail"] = pop3_scan_bodies(
+                    reporter, target, auth_client, summary["mailbox"].get("message_count"), scan_bodies, reveal)
         finally:
             auth_client.quit()
             auth_client.close()
@@ -506,6 +511,8 @@ def imap_scan(
     max_consecutive_failures: int = 5,
     fetch_headers_n: int = 0,
     max_mailboxes: Optional[int] = None,
+    scan_bodies: int = 0,
+    reveal: bool = False,
     reporter: Optional[Reporter] = None,
 ) -> Dict:
     reporter = reporter or Reporter()
@@ -662,6 +669,9 @@ def imap_scan(
             resp = auth_client.login(user, password)
             if resp.ok:
                 summary["mailboxes"] = imap_post_auth(reporter, target, auth_client, max_mailboxes, fetch_headers_n)
+                if scan_bodies > 0:
+                    summary["secrets_in_mail"] = imap_scan_bodies(
+                        reporter, target, auth_client, [m["name"] for m in summary["mailboxes"]], scan_bodies, reveal)
         finally:
             auth_client.logout()
             auth_client.close()
@@ -715,6 +725,97 @@ def imap_post_auth(reporter: Reporter, target: str, client, max_mailboxes: Optio
                 reporter.add_finding(target, "mailbox-headers", "info", {"count": len(fetch_resp.literals)},
                                       description=f"Fetched header blocks for {len(fetch_resp.literals)} message(s)")
     return results
+
+
+# --------------------------------------------------------------------------- #
+# Post-auth: secrets in message bodies (opt-in, read-only)
+# --------------------------------------------------------------------------- #
+
+def _report_body_findings(reporter: Reporter, target: str, findings) -> None:
+    for f in findings:
+        who = f" (user: {f.user})" if f.user else ""
+        reporter.highlight(f"[secret:{f.severity}] {f.name} in {f.where}: {f.shown}{who}")
+        reporter.add_finding(
+            target, "secret-in-mail", f.severity,
+            {"where": f.where, "rule": f.rule_id, "value": f.shown, "user": f.user or None, "notes": f.notes},
+            description=f"{f.name} found in a mail message ({f.where})",
+            recommendation="Treat the value as a live credential: try it for the named account and for reuse; "
+                           "remove credentials from mail and rotate them.",
+        )
+
+
+def _body_scanner(reporter: Reporter, reveal: bool):
+    from .bodyscan import BodyScanner, EngineUnavailable
+
+    try:
+        return BodyScanner(reveal=reveal)
+    except EngineUnavailable as e:
+        reporter.warn_stderr(str(e))
+        return None
+
+
+def pop3_scan_bodies(reporter: Reporter, target: str, client, count: Optional[int], n: int, reveal: bool = False) -> int:
+    """TOP (not RETR) the newest `n` messages - TOP never marks anything."""
+    from .bodyscan import MAX_MESSAGES_HARD
+
+    scanner = _body_scanner(reporter, reveal)
+    if scanner is None or not count:
+        return 0
+    n = min(n, MAX_MESSAGES_HARD, count)
+    hits = 0
+    for i in range(count, count - n, -1):
+        try:
+            resp = client.top(i, 5000)
+        except Exception as e:  # noqa: BLE001 - a broken message must not end the scan
+            reporter.warn_stderr(f"TOP {i} failed: {e}")
+            break
+        if not resp.ok:
+            continue
+        found = scanner.scan(target, f"POP3 message {i}", "\r\n".join(resp.lines).encode("utf-8", "replace"))
+        _report_body_findings(reporter, target, found)
+        hits += len(found)
+    reporter.display(f"Scanned {n} message(s) for secrets: {hits} finding(s)")
+    return hits
+
+
+def imap_scan_bodies(reporter: Reporter, target: str, client, mailboxes: List[str], n: int, reveal: bool = False) -> int:
+    """EXAMINE (read-only) each mailbox and FETCH BODY.PEEK[] of its newest `n`
+    messages - nothing is marked \\Seen, moved or deleted."""
+    from .bodyscan import MAX_MESSAGES_HARD
+
+    scanner = _body_scanner(reporter, reveal)
+    if scanner is None:
+        return 0
+    n = min(n, MAX_MESSAGES_HARD)
+    hits, scanned = 0, 0
+    for name in mailboxes:
+        if scanned >= MAX_MESSAGES_HARD:
+            break
+        try:
+            ex = client.examine(name)
+        except Exception as e:  # noqa: BLE001
+            reporter.warn_stderr(f"EXAMINE {name!r} failed: {e}")
+            continue
+        if not ex.ok:
+            continue
+        exists = imapmod.parse_exists(ex.untagged) or 0
+        if exists <= 0:
+            continue
+        take = min(n, exists, MAX_MESSAGES_HARD - scanned)
+        first = exists - take + 1
+        for seq in range(exists, first - 1, -1):  # one message per FETCH: each literal stays under the reader's cap
+            try:
+                resp = client.fetch_bodies(str(seq))
+            except Exception as e:  # noqa: BLE001
+                reporter.warn_stderr(f"FETCH {seq} in {name!r} failed: {e}")
+                break
+            scanned += 1
+            for lit in resp.literals if resp.ok else []:
+                found = scanner.scan(target, f"{name} #{seq}", lit)
+                _report_body_findings(reporter, target, found)
+                hits += len(found)
+    reporter.display(f"Scanned {scanned} message(s) for secrets: {hits} finding(s)")
+    return hits
 
 
 # --------------------------------------------------------------------------- #
