@@ -6,6 +6,24 @@ All notable changes to mail-enum are documented here. The format follows
 
 ## [Unreleased]
 
+### Added
+- **NTLM information disclosure** (`ntlm-info` finding, on by default). When a server advertises
+  `NTLM` as a SASL/AUTH mechanism on SMTP, IMAP or POP3 - common on Windows mail servers and
+  Microsoft Exchange - mail-enum sends a single credential-free NTLM Type-1 negotiate on a
+  dedicated connection and parses the Type-2 challenge for the Active Directory identity it leaks:
+  NetBIOS and DNS domain names, the computer FQDN, and the Windows build from the Version field
+  (the same leak as nmap's `smtp-ntlm-info` / `imap-ntlm-info` / `pop3-ntlm-info`). On an
+  Active Directory host this is frequently where the internal domain name first shows up (for example hMailServer on Windows). A Type-3 is never sent, so nothing authenticates or guesses
+  a password. `--no-ntlm-info` skips the probe.
+
+### Security
+- The NTLM Type-2 parser treats the challenge as hostile input: every length and offset is
+  validated against the actual buffer, the TargetName and each AV-pair value are length-capped,
+  the AV-pair walk is bounded (64 pairs), an oversized challenge is rejected outright, and
+  decoded strings are stripped of non-printable characters before they reach a terminal or
+  report. Malformed input yields `None`, never a crash or an unbounded read. The probe runs on
+  its own short-lived connection so a desync can never disturb the main scan.
+
 ## [0.3.0] - 2026-12-02
 
 Minor release: one new opt-in action; no flag, JSON key or exit code removed or renamed.

@@ -10,6 +10,7 @@ import base64
 from dataclasses import dataclass, field
 from typing import List, Optional, Tuple
 
+from . import ntlm
 from .wire import LineSocket, ProtocolError
 
 MAX_RESPONSE_LINES = 2000  # bound on a multi-line EHLO/VRFY/EXPN response from a hostile server
@@ -98,6 +99,20 @@ class SmtpClient:
         if resp.code != 334:
             return resp
         return self._cmd(base64.b64encode(password.encode("utf-8")).decode("ascii"), deadline=deadline)
+
+    def auth_ntlm_challenge(self, deadline: Optional[float] = None) -> Optional[bytes]:
+        """Send a credential-free ``AUTH NTLM`` negotiate (RFC 4954) and return the
+        server's raw Type-2 challenge bytes, or None. The SASL exchange is cancelled
+        with a ``*`` line - a Type-3 (which would carry a response) is never sent."""
+        resp = self._cmd(f"AUTH NTLM {ntlm.build_negotiate()}", deadline=deadline)
+        if resp.code != 334:
+            return None
+        challenge = ntlm.decode_b64_challenge(resp.text)
+        try:
+            self._cmd("*", deadline=deadline)  # abort the exchange
+        except Exception:
+            pass
+        return challenge
 
     def quit(self, deadline: Optional[float] = None) -> SmtpResponse:
         try:

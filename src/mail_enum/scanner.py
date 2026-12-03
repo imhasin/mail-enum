@@ -14,11 +14,65 @@ from . import pop3 as pop3mod
 from . import imap as imapmod
 from . import smtp as smtpmod
 from . import sieve as sievemod
+from . import ntlm as ntlmmod
 from .common import Reporter, RateLimiter
 from .tlsinfo import parse_cert
 from .wire import ConnectionClosed, ProtocolError
 
 SIEVE_POST_TLS_CAPS_WAIT = 3.0  # seconds to wait for the RFC 5804 unsolicited post-TLS capabilities
+
+# NTLM negotiate dispatch per protocol. Each client method sends one
+# credential-free NTLM Type-1 and returns the raw Type-2 challenge (or None),
+# never a Type-3 - see mail_enum.ntlm.
+_NTLM_PROBE = {
+    "smtp": lambda c: c.auth_ntlm_challenge(),
+    "pop3": lambda c: c.auth_ntlm_challenge(),
+    "imap": lambda c: c.authenticate_ntlm_challenge(),
+}
+
+
+def report_ntlm_info(reporter: Reporter, target: str, protocol: str, connect_fn: Callable[[], object],
+                     mechanisms: Optional[List[str]], enabled: bool = True) -> Optional[Dict]:
+    """When the server advertises NTLM, open one fresh connection (matching the
+    main scan's TLS state), send a credential-free NTLM negotiate, and report the
+    Active Directory identity its Type-2 challenge discloses (NetBIOS/DNS domain,
+    FQDN, OS build) - the same leak nmap's ``*-ntlm-info`` scripts recover.
+
+    Dedicated short-lived connection so the main scan session is never desynced;
+    always non-fatal."""
+    if not enabled or not any(m.upper() == "NTLM" for m in (mechanisms or [])):
+        return None
+    probe = _NTLM_PROBE.get(protocol)
+    if probe is None:
+        return None
+    challenge = None
+    client = None
+    try:
+        client = connect_fn()
+        challenge = probe(client)
+    except Exception as e:  # noqa: BLE001 - a probe failure must never abort the scan
+        reporter.warn_stderr(f"NTLM info probe failed: {e}")
+    finally:
+        if client is not None:
+            try:
+                client.close()
+            except Exception:
+                pass
+    info = ntlmmod.parse_challenge(challenge)
+    if not info:
+        return None
+    labelled = [f"{label}={info[key]}" for label, key in (
+        ("NetBIOS domain", "netbios_domain"), ("DNS domain", "dns_domain"),
+        ("FQDN", "dns_computer"), ("OS build", "os_version")) if info.get(key)]
+    reporter.highlight("NTLM info: " + (", ".join(labelled) if labelled else "identity disclosed"))
+    reporter.add_finding(
+        target, "ntlm-info", "info", info,
+        description="The server disclosed Active Directory identity details in an NTLM Type-2 challenge "
+                    "(credential-free AUTH/AUTHENTICATE NTLM negotiate, never completed). The NetBIOS/DNS "
+                    "domain name is frequently the internal AD domain.",
+        recommendation="Inherent to NTLM auth over the mail protocols; restrict NTLM to trusted networks "
+                       "or prefer modern auth where the deployment allows it.")
+    return info
 
 
 def sieve_post_tls_capabilities(client):
@@ -308,6 +362,7 @@ def pop3_scan(
     fetch_top: int = 0,
     scan_bodies: int = 0,
     reveal: bool = False,
+    ntlm_info: bool = True,
     reporter: Optional[Reporter] = None,
 ) -> Dict:
     reporter = reporter or Reporter()
@@ -403,6 +458,8 @@ def pop3_scan(
                 if sresp.ok:
                     upgrade_main(c.sock, host, "starttls", verified, verify_error)
         return c
+
+    summary["ntlm_info"] = report_ntlm_info(reporter, target, "pop3", connect_like_main, sasl, ntlm_info)
 
     hits: List[str] = []
     if user_enum_list:
@@ -513,6 +570,7 @@ def imap_scan(
     max_mailboxes: Optional[int] = None,
     scan_bodies: int = 0,
     reveal: bool = False,
+    ntlm_info: bool = True,
     reporter: Optional[Reporter] = None,
 ) -> Dict:
     reporter = reporter or Reporter()
@@ -622,6 +680,8 @@ def imap_scan(
                     upgrade_main(c.sock, host, "starttls", verified, verify_error)
                     c.capability()
         return c
+
+    summary["ntlm_info"] = report_ntlm_info(reporter, target, "imap", fresh_authed_client, auth_mechs, ntlm_info)
 
     hits: List[str] = []
     if user_enum_list:
@@ -850,6 +910,7 @@ def smtp_scan(
     open_relay_test: bool = False,
     relay_test_to: str = "relay-test@relay-test.invalid",
     ehlo_domain: str = "mail-enum.invalid",
+    ntlm_info: bool = True,
     reporter: Optional[Reporter] = None,
 ) -> Dict:
     reporter = reporter or Reporter()
@@ -960,6 +1021,8 @@ def smtp_scan(
                     upgrade_main(c.sock, host, "starttls", verified, verify_error)
         c.ehlo(ehlo_domain)
         return c
+
+    summary["ntlm_info"] = report_ntlm_info(reporter, target, "smtp", connect_like_main, auth_mechs, ntlm_info)
 
     hits: List[str] = []
     if user_enum_list:

@@ -26,6 +26,11 @@
 4. **SASL/AUTH mechanisms** parsed out of the capability/EHLO list; flags
    `cleartext-auth-possible` when mechanisms (or POP3 `USER`/`PASS`, IMAP `LOGIN` without
    `LOGINDISABLED`, or SMTP `AUTH`) are available with no TLS active.
+   When `NTLM` is among them (default on; `--no-ntlm-info` opts out), one credential-free
+   NTLM Type-1 negotiate is sent on a dedicated connection and the Type-2 challenge is parsed
+   for the Active Directory identity it leaks - NetBIOS/DNS domain, computer FQDN, Windows
+   build (`ntlm-info`). A Type-3 is never sent, so nothing authenticates; the Type-2 is parsed
+   as hostile input (every offset/length bounds-checked against the buffer).
 5. **Username enumeration (`--user-enum`, opt-in; not available for ManageSieve, which has
    no comparable oracle).** For POP3/IMAP, probes each candidate and compares the response
    (code and text) against a probe using a random, essentially-guaranteed-invalid control

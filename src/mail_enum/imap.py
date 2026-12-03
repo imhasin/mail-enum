@@ -16,6 +16,7 @@ import re
 from dataclasses import dataclass, field
 from typing import List, Optional, Union
 
+from . import ntlm
 from .wire import LineSocket, ProtocolError
 
 MAX_UNTAGGED_LINES = 20000
@@ -139,6 +140,33 @@ class ImapClient:
 
     def fetch_headers(self, seq_range: str, deadline: Optional[float] = None) -> ImapResponse:
         return self.command("FETCH", [seq_range, "(BODY.PEEK[HEADER])"], deadline=deadline)
+
+    def authenticate_ntlm_challenge(self, deadline: Optional[float] = None) -> Optional[bytes]:
+        """Send a credential-free ``AUTHENTICATE NTLM`` negotiate (RFC 3501 SASL) and
+        return the server's raw Type-2 challenge bytes, or None. The exchange is
+        cancelled with a ``*`` continuation - no Type-3 (which would carry a
+        response) is ever sent, so this can neither authenticate nor guess a password.
+
+        This drives the SASL continuation dance directly rather than through
+        ``command()``: ``AUTHENTICATE NTLM`` -> ``+`` (send base64 Type-1) ->
+        ``+ <base64 Type-2>`` -> ``*`` to abort -> tagged ``NO``."""
+        tag = self._next_tag()
+        self.sock.send(f"{tag} AUTHENTICATE NTLM\r\n".encode("ascii"))
+        line = self.sock.read_line(deadline=deadline).decode("utf-8", "replace")
+        if not line.startswith("+"):  # server declined the mechanism (tagged NO/BAD)
+            return None
+        self.sock.send(ntlm.build_negotiate().encode("ascii") + b"\r\n")
+        line2 = self.sock.read_line(deadline=deadline).decode("utf-8", "replace")
+        challenge = ntlm.decode_b64_challenge(line2[1:]) if line2.startswith("+") else None
+        try:
+            self.sock.send(b"*\r\n")  # abort the AUTHENTICATE
+            tag_prefix = (tag + " ").upper().encode("ascii")
+            for _ in range(10):  # drain to the tagged response, bounded
+                if self.sock.read_line(deadline=deadline).upper().startswith(tag_prefix):
+                    break
+        except Exception:
+            pass
+        return challenge
 
     def logout(self, deadline: Optional[float] = None) -> ImapResponse:
         try:

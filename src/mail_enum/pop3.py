@@ -7,6 +7,7 @@ from __future__ import annotations
 from dataclasses import dataclass, field
 from typing import List, Optional, Tuple
 
+from . import ntlm
 from .wire import LineSocket, ProtocolError
 
 MAX_MULTILINE_LINES = 20000  # bound on a LIST/UIDL/TOP response from a hostile/huge mailbox
@@ -91,6 +92,25 @@ class Pop3Client:
 
     def top(self, msg_num: int, lines: int, deadline: Optional[float] = None) -> Pop3Response:
         return self._multiline(f"TOP {msg_num} {lines}", deadline=deadline)
+
+    def auth_ntlm_challenge(self, deadline: Optional[float] = None) -> Optional[bytes]:
+        """Send a credential-free ``AUTH NTLM`` SASL negotiate and return the server's
+        raw Type-2 challenge bytes, or None. Cancels with ``*`` - no Type-3 is sent.
+
+        Flow (RFC 5034 SASL): ``AUTH NTLM`` -> ``+ <challenge>`` continuation ->
+        client sends the base64 Type-1 -> ``+ <base64 Type-2>`` -> client aborts."""
+        r1 = self._cmd("AUTH NTLM", deadline=deadline)
+        if not r1.text.startswith("+"):  # server declined the mechanism
+            return None
+        self.sock.send_line(ntlm.build_negotiate().encode("ascii"))
+        line = self.sock.read_line(deadline=deadline).decode("utf-8", "replace")
+        challenge = ntlm.decode_b64_challenge(line[1:]) if line.startswith("+") else None
+        try:
+            self.sock.send_line(b"*")  # abort the exchange
+            self.sock.read_line(deadline=deadline)
+        except Exception:
+            pass
+        return challenge
 
     def quit(self, deadline: Optional[float] = None) -> Pop3Response:
         try:
