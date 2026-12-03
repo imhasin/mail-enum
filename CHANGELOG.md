@@ -6,6 +6,10 @@ All notable changes to mail-enum are documented here. The format follows
 
 ## [Unreleased]
 
+## [0.4.0] - 2026-12-03
+
+Minor release: one new on-by-default information-disclosure probe; no flag, JSON key or exit code removed or renamed.
+
 ### Added
 - **NTLM information disclosure** (`ntlm-info` finding, on by default). When a server advertises
   `NTLM` as a SASL/AUTH mechanism on SMTP, IMAP or POP3 - common on Windows mail servers and
@@ -142,7 +146,8 @@ First release under the mail-enum name (it started the same day as the unrelease
   - `--creds-file`: reads this tool's `mail:` section of the shared YAML credentials
     file format used across the other imhasin pentest tools.
 
-[Unreleased]: https://github.com/imhasin/mail-enum/compare/v0.3.0...HEAD
+[Unreleased]: https://github.com/imhasin/mail-enum/compare/v0.4.0...HEAD
+[0.4.0]: https://github.com/imhasin/mail-enum/compare/v0.3.0...v0.4.0
 [0.3.0]: https://github.com/imhasin/mail-enum/compare/v0.2.0...v0.3.0
 [0.2.0]: https://github.com/imhasin/mail-enum/compare/v0.1.0...v0.2.0
 [0.1.0]: https://github.com/imhasin/mail-enum/releases/tag/v0.1.0
