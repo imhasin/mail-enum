@@ -10,6 +10,7 @@ import datetime
 import re
 import socket
 import ssl
+import struct
 import threading
 from typing import Callable
 
@@ -742,5 +743,132 @@ def sieve_basic_handler(starttls=True, users=None, scripts=("vacation", "spam-fi
                 return
             else:
                 _sendall(conn, 'NO "unknown command"\r\n')
+
+    return handler
+
+
+# --------------------------------------------------------------------------- #
+# NTLM info-disclosure fakes (SMTP/IMAP/POP3 AUTH NTLM -> Type-2 challenge)
+# --------------------------------------------------------------------------- #
+
+def make_ntlm_type2(netbios_domain="HTB", netbios_computer="DC01",
+                    dns_domain="htb.local", dns_computer="DC01.htb.local",
+                    dns_tree="htb.local", os_version=(10, 0, 17763)):
+    """Build a base64 NTLM Type-2 (CHALLENGE) with a TargetName, Version field
+    and a full MsvAv* TargetInfo block - the shape a real Exchange/hMailServer
+    hands back to a credential-free negotiate."""
+    sig = b"NTLMSSP\x00"
+
+    def av(av_id, text):
+        raw = text.encode("utf-16-le")
+        return struct.pack("<HH", av_id, len(raw)) + raw
+
+    target_info = (
+        av(2, netbios_domain) + av(1, netbios_computer)
+        + av(4, dns_domain) + av(3, dns_computer) + av(5, dns_tree)
+        + struct.pack("<HH", 0, 0)  # MsvAvEOL
+    )
+    target_name = netbios_domain.encode("utf-16-le")
+    flags = 0x00000001 | 0x00800000 | 0x02000000  # UNICODE | TARGET_INFO | VERSION
+    tn_off = 56                 # header (48) + Version (8)
+    ti_off = tn_off + len(target_name)
+    version = struct.pack("<BBHBBBB", os_version[0], os_version[1], os_version[2], 0, 0, 0, 0x0F)
+
+    msg = bytearray()
+    msg += sig
+    msg += struct.pack("<I", 2)                                   # MessageType = CHALLENGE
+    msg += struct.pack("<HHI", len(target_name), len(target_name), tn_off)
+    msg += struct.pack("<I", flags)
+    msg += b"\x01\x02\x03\x04\x05\x06\x07\x08"                    # ServerChallenge
+    msg += b"\x00" * 8                                            # Reserved
+    msg += struct.pack("<HHI", len(target_info), len(target_info), ti_off)
+    msg += version
+    msg += target_name
+    msg += target_info
+    return base64.b64encode(bytes(msg)).decode("ascii")
+
+
+def smtp_ntlm_handler(type2_b64=None, advertise=True):
+    type2_b64 = type2_b64 or make_ntlm_type2()
+
+    def handler(conn: socket.socket):
+        _sendall(conn, "220 mail.htb.local ESMTP\r\n")
+        while True:
+            line = _recv_line(conn)
+            parts = line.split()
+            cmd = parts[0].upper() if parts else ""
+            if cmd in ("EHLO", "HELO"):
+                exts = ["250-mail.htb.local", "250-PIPELINING", "250-SIZE 10240000"]
+                exts.append("250-AUTH PLAIN LOGIN NTLM" if advertise else "250-AUTH PLAIN LOGIN")
+                exts.append("250 HELP")
+                _sendall(conn, "\r\n".join(exts) + "\r\n")
+            elif cmd == "AUTH" and len(parts) >= 2 and parts[1].upper() == "NTLM":
+                _sendall(conn, f"334 {type2_b64}\r\n")
+            elif cmd == "*":
+                _sendall(conn, "501 5.7.0 authentication cancelled\r\n")
+            elif cmd == "RSET":
+                _sendall(conn, "250 2.0.0 ok\r\n")
+            elif cmd == "QUIT":
+                _sendall(conn, "221 bye\r\n")
+                return
+            else:
+                _sendall(conn, "250 2.0.0 ok\r\n")
+
+    return handler
+
+
+def pop3_ntlm_handler(type2_b64=None, advertise=True):
+    type2_b64 = type2_b64 or make_ntlm_type2()
+
+    def handler(conn: socket.socket):
+        _sendall(conn, "+OK POP3 ready\r\n")
+        while True:
+            line = _recv_line(conn)
+            cmd, _, rest = line.partition(" ")
+            cmd = cmd.upper()
+            if cmd == "CAPA":
+                caps = ["USER", "TOP", "UIDL"]
+                caps.append("SASL PLAIN LOGIN NTLM" if advertise else "SASL PLAIN LOGIN")
+                _sendall(conn, "+OK caps\r\n" + "".join(f"{c}\r\n" for c in caps) + ".\r\n")
+            elif cmd == "AUTH" and rest.strip().upper() == "NTLM":
+                _sendall(conn, "+ \r\n")      # continuation: expect base64 Type-1
+                _recv_line(conn)              # client's Type-1
+                _sendall(conn, f"+ {type2_b64}\r\n")
+                _recv_line(conn)              # client's "*" abort
+                _sendall(conn, "-ERR authentication cancelled\r\n")
+            elif cmd == "QUIT":
+                _sendall(conn, "+OK bye\r\n")
+                return
+            else:
+                _sendall(conn, "-ERR unknown command\r\n")
+
+    return handler
+
+
+def imap_ntlm_handler(type2_b64=None, advertise=True):
+    type2_b64 = type2_b64 or make_ntlm_type2()
+
+    def handler(conn: socket.socket):
+        _sendall(conn, "* OK IMAP4rev1 ready\r\n")
+        while True:
+            line = _recv_command(conn)
+            parts = line.split(" ", 2)
+            if len(parts) < 2:
+                continue
+            tag, cmd = parts[0], parts[1].upper()
+            if cmd == "CAPABILITY":
+                caps = "IMAP4rev1 STARTTLS AUTH=PLAIN" + (" AUTH=NTLM" if advertise else "")
+                _sendall(conn, f"* CAPABILITY {caps}\r\n{tag} OK done\r\n")
+            elif cmd == "AUTHENTICATE" and len(parts) >= 3 and parts[2].upper().startswith("NTLM"):
+                _sendall(conn, "+ \r\n")      # continuation: expect base64 Type-1
+                _recv_line(conn)              # client's Type-1
+                _sendall(conn, f"+ {type2_b64}\r\n")
+                _recv_line(conn)              # client's "*" abort
+                _sendall(conn, f"{tag} NO authentication cancelled\r\n")
+            elif cmd == "LOGOUT":
+                _sendall(conn, f"* BYE\r\n{tag} OK logout\r\n")
+                return
+            else:
+                _sendall(conn, f"{tag} OK done\r\n")
 
     return handler

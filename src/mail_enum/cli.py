@@ -187,6 +187,11 @@ def build_parser() -> argparse.ArgumentParser:
                                help="IMAP only: cap how many mailboxes to run STATUS against after a "
                                     "successful login. Default: all of them (post-auth, single connection, "
                                     "bounded by an internal safety ceiling). Pass a number to dial coverage back.")
+    action_group.add_argument("--no-ntlm-info", dest="ntlm_info", action="store_false",
+                               help="[quiet: one credential-free, cancelled AUTH NTLM negotiate] Skip the NTLM "
+                                    "information-disclosure probe. By default, when the server advertises NTLM, "
+                                    "mail-enum reads the Active Directory domain/host/OS it leaks in the Type-2 "
+                                    "challenge (like nmap's *-ntlm-info); no credential is ever sent.")
 
     return parser
 
@@ -248,15 +253,16 @@ def main(argv: Optional[List[str]] = None) -> int:
     try:
         if args.protocol == "pop3":
             pop3_scan(args.target, port, user_enum_list=user_enum_list, fetch_top=args.fetch_headers,
-                      scan_bodies=args.scan_bodies, reveal=args.reveal, **shared_kwargs)
+                      scan_bodies=args.scan_bodies, reveal=args.reveal, ntlm_info=args.ntlm_info, **shared_kwargs)
         elif args.protocol == "imap":
             imap_scan(args.target, port, user_enum_list=user_enum_list, fetch_headers_n=args.fetch_headers,
                       max_mailboxes=args.max_mailboxes, scan_bodies=args.scan_bodies, reveal=args.reveal,
-                      **shared_kwargs)
+                      ntlm_info=args.ntlm_info, **shared_kwargs)
         elif args.protocol == "smtp":
             smtp_scan(args.target, port, user_enum_list=user_enum_list, user_enum_method=args.user_enum_method,
                       mail_domain=args.mail_domain, open_relay_test=args.open_relay_test,
-                      relay_test_to=args.relay_test_to, ehlo_domain=args.ehlo_domain, **shared_kwargs)
+                      relay_test_to=args.relay_test_to, ehlo_domain=args.ehlo_domain,
+                      ntlm_info=args.ntlm_info, **shared_kwargs)
         else:
             if user_enum_list:
                 reporter.warn_stderr("--user-enum is not supported for --protocol sieve - ignoring")
