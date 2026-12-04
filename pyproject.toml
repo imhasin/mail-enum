@@ -19,8 +19,8 @@ dependencies = [
 [project.optional-dependencies]
 # --scan-bodies: the shared secret-detection engine (also used by smb-sharesift,
 # scansecret and snmp-pentest-tool). Pinned to a commit/tag like the sibling tools.
-# scansecret-core 0.4.1 (benchmark false-positive/miss fixes); pinned to its merge commit 6a9ae4a
-secrets = ["scansecret-core @ git+https://github.com/imhasin/scansecret-core.git@6a9ae4a06dac9820594c786c7d71a09573648d37"]
+# scansecret-core 0.5.0 (VBA macro extraction); pinned to its release commit 160cb62
+secrets = ["scansecret-core @ git+https://github.com/imhasin/scansecret-core.git@160cb623074a8c99992b45dbccdb4aaebf927f25"]
 dev = ["pytest>=7", "pytest-cov>=4"]
 test = ["pytest>=7", "pytest-cov>=4"]
 

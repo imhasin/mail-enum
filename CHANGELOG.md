@@ -6,7 +6,10 @@ All notable changes to mail-enum are documented here. The format follows
 
 ## [Unreleased]
 
+## [0.4.1] - 2026-12-04
+
 ### Changed
+- scansecret-core pinned to the 0.5.0 release commit (`160cb62`) for `--scan-bodies` (the `secrets` extra), so every tool runs the same engine version. Message-text detection is unchanged from scansecret-core 0.4.1.
 - scansecret-core 0.4.1: fewer false positives (unattend.xml pass names, Office document
   properties) and new hits (UltraVNC `passwd`/`passwd2`, passwords in image EXIF/XMP text, real
   documents under `Docs\` folders no longer demoted). No detection lost versus 0.4.0.
@@ -151,7 +154,8 @@ First release under the mail-enum name (it started the same day as the unrelease
   - `--creds-file`: reads this tool's `mail:` section of the shared YAML credentials
     file format used across the other imhasin pentest tools.
 
-[Unreleased]: https://github.com/imhasin/mail-enum/compare/v0.4.0...HEAD
+[Unreleased]: https://github.com/imhasin/mail-enum/compare/v0.4.1...HEAD
+[0.4.1]: https://github.com/imhasin/mail-enum/compare/v0.4.0...v0.4.1
 [0.4.0]: https://github.com/imhasin/mail-enum/compare/v0.3.0...v0.4.0
 [0.3.0]: https://github.com/imhasin/mail-enum/compare/v0.2.0...v0.3.0
 [0.2.0]: https://github.com/imhasin/mail-enum/compare/v0.1.0...v0.2.0
