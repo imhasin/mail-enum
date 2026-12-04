@@ -17,7 +17,7 @@
    connection so a bad cert never costs the connection the scan is actually using; if it
    doesn't verify and `--insecure-tls` wasn't passed, username enumeration, the open-relay
    test, and credential testing are all withheld for the rest of the run (discovery still
-   completes) - see the [flag table](manual.md#flags-at-a-glance).
+   completes) - see the [flag table](manual.md#all-flags).
 3. **STARTTLS injection check.** Any bytes buffered on the plaintext socket in the instant
    before the TLS handshake begins are discarded, never carried into the TLS session, and
    flagged as a `starttls-injection-suspected` finding - the client-side analogue of the
