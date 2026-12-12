@@ -1,0 +1,13 @@
+{
+ "capabilities": [
+  "CAPA",
+  "TOP",
+  "UIDL",
+  "RESP-CODES",
+  "PIPELINING",
+  "AUTH-RESP-CODE",
+  "STLS",
+  "SASL"
+ ],
+ "sasl": []
+}

@@ -1,0 +1,53 @@
+[build-system]
+requires = ["hatchling", "hatch-vcs"]
+build-backend = "hatchling.build"
+
+[project]
+name = "mail-enum"
+dynamic = ["version"]
+description = "Standalone mail-service enumeration CLI (POP3/IMAP(S), SMTP(S), ManageSieve): banner/capability grab, STARTTLS/implicit TLS + cert inspection, SASL/AUTH mechanisms, username-enum oracle checks, lockout-aware credential verify, open-relay test, bounded post-auth enumeration"
+readme = "README.md"
+requires-python = ">=3.9"
+license = { text = "MIT" }
+dependencies = [
+    "PyYAML>=6.0,<7",
+    # same floor as scansecret-core: older releases have published CVEs, and the
+    # optional [secrets] engine below would not install next to a lower cap
+    "cryptography>=48.0.1",
+]
+
+[project.optional-dependencies]
+# --scan-bodies: the shared secret-detection engine (also used by smb-sharesift,
+# scansecret and snmp-pentest-tool). Pinned to a commit/tag like the sibling tools.
+# scansecret-core 0.5.0 (VBA macro extraction); plus regex DoS fix; pinned to its v0.5.1 commit
+secrets = ["scansecret-core @ git+https://github.com/imhasin/scansecret-core.git@db3896b0530cbbeffea27964e05ef7feef990144"]
+dev = ["pytest>=7", "pytest-cov>=4"]
+test = ["pytest>=7", "pytest-cov>=4"]
+
+[project.scripts]
+mail-enum = "mail_enum.cli:main"
+
+[tool.hatch.metadata]
+allow-direct-references = true  # scansecret-core comes from its git repo, not PyPI
+
+[tool.hatch.build.targets.wheel]
+packages = ["src/mail_enum"]
+
+[tool.hatch.version]
+source = "vcs"
+raw-options = { fallback_version = "0.0.0+unknown" }
+
+[tool.pytest.ini_options]
+testpaths = ["tests"]
+markers = [
+    "integration: end-to-end against real Dovecot/Postfix (needs MAIL_ENUM_PROFILES)",
+    "adversarial: hostile-input / crash-safety suite",
+]
+
+[tool.coverage.run]
+source = ["mail_enum"]
+branch = true
+
+[tool.coverage.report]
+show_missing = true
+skip_covered = true

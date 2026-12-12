@@ -1,0 +1,14 @@
+{
+ "auth_mechanisms": [],
+ "extensions": [
+  "PIPELINING",
+  "SIZE",
+  "ETRN",
+  "STARTTLS",
+  "ENHANCEDSTATUSCODES",
+  "8BITMIME",
+  "DSN",
+  "SMTPUTF8",
+  "CHUNKING"
+ ]
+}
